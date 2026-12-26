@@ -309,15 +309,15 @@ export async function prepareResearchMethodology(provider, config, target, compe
   let cpmModel;
   try {
     cpmModel = validateCpmModel(modelResult.cpmModel || modelResult, { status: 'proposed', requireWeights: true, requireCandidatePool: false });
-    validateIndicatorEvidence(cpmModel, modelEvidence);
+    validateIndicatorEvidence(restoreSocialCriteria(simplifyLabels(cpmModel)), modelEvidence);
   } catch (modelError) {
     const previousModel = modelResult.cpmModel || modelResult;
     modelResult = await run('اصلاح ساختار مدل CPM...', `${modelPrompt}\nمدل قبلی: ${JSON.stringify(modelResult)}\nمدل قبلی رد شد: ${modelError.message} شاخص‌ها، شناسه‌ها و شواهد قبلی را حفظ کن؛ فقط ساختار یا وزن نامعتبر را اصلاح کن. فقط JSON معتبر برگردان.`);
     cpmModel = validateCpmModel(modelResult.cpmModel || modelResult, { status: 'proposed', requireWeights: true, requireCandidatePool: false });
     preserveIndicatorIds(previousModel, cpmModel);
   }
-  validateIndicatorEvidence(cpmModel, modelEvidence);
   cpmModel = restoreSocialCriteria(simplifyLabels(cpmModel));
+  validateIndicatorEvidence(cpmModel, modelEvidence);
   cpmModel.evidenceRegistry = modelEvidence;
   cpmModel.evidencePolicy = 'raw_sources_v1';
   if (checkpoint?.saveIndicators) await checkpoint.saveIndicators(cpmModel, 'proposed');
@@ -520,15 +520,15 @@ async function performAiProxyOnce(payload, signal) {
 }
 
 export async function testAiConnection(provider, config = {}) {
-  if (!config.model) throw new Error('ابتدا یک مدل اصلی از 9Router انتخاب کنید.');
+  if (!config.model) throw new Error('مدل Gemini را در سرور تنظیم کنید.');
   const { res, data } = await requestAiProxy({
-    provider: '9router',
+    provider: 'gemini',
     model: config.model,
     fallbackModels: config.fallbackModels || [],
     prompt: 'فقط این کلمه را به صورت JSON معتبر برگردان: {"status":"ok"}',
   });
   if (!res.ok) throw new Error(data?.error?.message || data?.error || `خطای 9Router: ${res.status}`);
-  return { ok: true, provider: '9router', model: data?._routerDiagnostic?.selectedModel || config.model };
+  return { ok: true, provider: 'gemini', model: data?._routerDiagnostic?.selectedModel || config.model };
 }
 
 /**
@@ -542,7 +542,7 @@ export async function analyzeWithGemini(
   prompt,
   model = 'gemini-3.5-flash-lite'
 ) {
-  const { res, data } = await requestAiProxy({ provider: 'gemini', model, prompt, apiKey });
+  const { res, data } = await requestAiProxy({ provider: 'gemini', model, prompt });
 
   if (!res.ok) {
     const msg =
@@ -627,9 +627,9 @@ export async function analyzeWithOpenRouter(
   });
 }
 
-export async function analyzeWith9Router(prompt, model, fallbackModels = []) {
+export async function analyzeWith9Router(prompt, model, fallbackModels = [], provider = '9router') {
   const budget = promptBudget(prompt);
-  const { res, data } = await requestAiProxy({ provider: '9router', model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes, maxOutputTokens: 7000 });
+  const { res, data } = await requestAiProxy({ provider, model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes, maxOutputTokens: 7000 });
   if (!res.ok) {
     const details = [data.stage && `مرحله: ${data.stage}`, data.requestId && `شناسه: ${data.requestId}`, data.upstreamStatus && `upstream: ${data.upstreamStatus}`].filter(Boolean).join(' · ');
     throw new Error(`${data.error?.message || data.error || `خطای 9Router: ${res.status}`}${details ? ` (${details})` : ''}`);
@@ -648,7 +648,7 @@ export async function analyzeWith9Router(prompt, model, fallbackModels = []) {
   }
   const diagnostic = data._routerDiagnostic || {};
   const parsed = extractJson(content, {
-    provider: '9router', model,
+    provider, model,
     finishReason: diagnostic.finishReason || data.choices?.[0]?.finish_reason,
     outputTokens: diagnostic.usage?.completion_tokens ?? data.usage?.completion_tokens,
   });
@@ -666,8 +666,9 @@ export async function analyzeWith9Router(prompt, model, fallbackModels = []) {
  * @param {string} prompt
  */
 export async function analyzeWithAI(provider, config, prompt) {
-  if (provider !== '9router') throw new Error('تنها Provider فعال این پروژه 9Router است.');
-  return analyzeWith9Router(prompt, config.model, config.fallbackModels || []);
+  if (provider === 'gemini') return analyzeWith9Router(prompt, config.model, [], 'gemini');
+  if (provider === '9router') return analyzeWith9Router(prompt, config.model, config.fallbackModels || []);
+  throw new Error('ارائه‌دهنده تحلیل نامعتبر است.');
 }
 
 const presentationText = (value, limit = 1800) => String(value || '').trim().slice(0, limit);

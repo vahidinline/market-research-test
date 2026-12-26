@@ -722,8 +722,66 @@ async function azureAi(request, env) {
   } finally { clearTimeout(timer); }
 }
 
+async function geminiAi(request, env) {
+  const requestId = crypto.randomUUID();
+  const reply = (data, status = 200) => new Response(JSON.stringify({ ...data, requestId }), {
+    status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store',
+      ...(data.retryAfterSeconds ? { 'retry-after': String(data.retryAfterSeconds) } : {}) },
+  });
+  const model = String(env.GEMINI_MODEL || '').trim();
+  const missingSettings = ['GEMINI_API_KEY', 'GEMINI_MODEL'].filter(name => !String(env[name] || '').trim());
+  if (missingSettings.length) return reply({ error: 'تنظیمات Gemini روی سرور ناقص است.', code: 'AI_CONFIGURATION_MISSING', missingSettings, retryable: false }, 503);
+  if (!/^[a-zA-Z0-9._-]+$/.test(model)) return reply({ error: 'GEMINI_MODEL نامعتبر است.', retryable: false }, 503);
+  if (request.method === 'GET') return reply({ ok: true, provider: 'gemini', models: [{ id: model }] });
+  if (request.method !== 'POST') return reply({ error: 'POST required', retryable: false }, 405);
+  const { prompt, maxOutputTokens = 7000, inputBudgetBytes = 56000 } = await request.json();
+  if (typeof prompt !== 'string' || !prompt.trim()) return reply({ error: 'Prompt is required.', retryable: false }, 400);
+  const bytes = new TextEncoder().encode(prompt).length;
+  if (bytes > Math.min(56000, Number(inputBudgetBytes) || 56000)) return reply({ error: 'حجم داده تحلیل بیش از حد مجاز است.', stage: 'prompt_budget', retryable: false }, 413);
+  if (!env.DB) return reply({ error: 'Shared AI quota storage (DB) is not configured.', retryable: false }, 503);
+  const outputLimit = Math.floor(Math.max(1000, Math.min(7000, Number(maxOutputTokens) || 7000)));
+  const scope = 'gemini|' + model;
+  const wait = await reserveAzureQuota(env.DB, scope, bytes + outputLimit + 512);
+  if (wait) return reply({ error: 'سهمیه AI موقتاً پر است.', retryAfterSeconds: wait, stage: 'rate_limit' }, 429);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180000);
+  try {
+    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST', signal: controller.signal,
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: 'شما یک تحلیلگر بازار حرفه‌ای هستید که فقط JSON معتبر برمی‌گردانید.' }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: outputLimit },
+      }),
+    });
+    const body = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || body.error) {
+      let retryAfterSeconds;
+      if (upstream.status === 429) {
+        const retry = upstream.headers.get('retry-after');
+        retryAfterSeconds = Math.max(60, Number(retry) || Math.ceil((Date.parse(retry) - Date.now()) / 1000) || 0);
+        await env.DB.prepare('INSERT INTO ai_cooldown(scope,until_ms) VALUES(?1,?2) ON CONFLICT(scope) DO UPDATE SET until_ms=MAX(until_ms,excluded.until_ms)')
+          .bind(scope, Date.now() + retryAfterSeconds * 1000).run();
+      }
+      const status = upstream.ok ? 502 : upstream.status;
+      return reply({ error: body.error?.message || 'Gemini HTTP ' + status, upstreamStatus: status,
+        retryAfterSeconds, retryable: status === 429 || status >= 500, stage: 'gemini_generate' }, status);
+    }
+    const candidate = body.candidates?.[0];
+    const content = (candidate?.content?.parts || []).filter(part => !part.thought).map(part => part.text || '').join('');
+    if (candidate?.finishReason !== 'STOP' || !content)
+      return reply({ error: 'Gemini پاسخ کامل تولید نکرد: ' + (candidate?.finishReason || body.promptFeedback?.blockReason || 'EMPTY'), retryable: false, stage: 'gemini_generate' }, 502);
+    return reply({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: body.usageMetadata,
+      _routerDiagnostic: { provider: 'gemini', selectedModel: model, requestId, usage: body.usageMetadata } });
+  } catch {
+    return reply({ error: 'ارتباط با Gemini برقرار نشد یا مهلت پاسخ تمام شد.', retryable: true, stage: 'gemini_generate' }, 504);
+  } finally { clearTimeout(timer); }
+}
+
 async function ai(request, env) {
-  if (env.AI_PROVIDER === 'azure' || env.AZURE_OPENAI_API_KEY) return azureAi(request, env);
+  if (env.AI_PROVIDER === 'gemini') return geminiAi(request, env);
+  if (env.AI_PROVIDER === 'azure' || (!env.AI_PROVIDER && env.AZURE_OPENAI_API_KEY)) return azureAi(request, env);
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
   const log = (event, details = {}) =>

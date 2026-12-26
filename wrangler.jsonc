@@ -4,10 +4,9 @@
   "pages_build_output_dir": "dist",
   "compatibility_date": "2026-04-17",
   "vars": {
-    "AI_PROVIDER": "azure",
+    "AI_PROVIDER": "gemini",
     "APIFY_WEBSITE_ACTOR": "apify/website-content-crawler",
-    "AZURE_OPENAI_ENDPOINT": "https://automatune-resource.services.ai.azure.com/openai/v1/responses",
-    "AZURE_OPENAI_DEPLOYMENT": "gpt-6-astra-1"
+    "GEMINI_MODEL": "gemini-3.8-flash"
   },
   "d1_databases": [
     {

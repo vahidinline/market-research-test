@@ -94,9 +94,9 @@ export default function App() {
   const beginDraft = (form, snapshot = null) => {
     activeDraft.current = {
       id: snapshot?.id || crypto.randomUUID(), projectMeta: snapshot?._project,
-      data: snapshot?._draft ? normalizeDraft(snapshot._draft) : { form: { provider: '9router', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } }, stage: 'form', chunks: { methodology: {}, completion: {} } },
+      data: snapshot?._draft ? normalizeDraft(snapshot._draft) : { form: { provider: 'gemini', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } }, stage: 'form', chunks: { methodology: {}, completion: {} } },
     };
-    if (snapshot?._draft?.stage === 'form') activeDraft.current.data.form = { provider: '9router', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } };
+    if (snapshot?._draft?.stage === 'form') activeDraft.current.data.form = { provider: 'gemini', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } };
     return activeDraft.current.data;
   };
   const checkpoint = (phase) => ({
@@ -370,7 +370,7 @@ export default function App() {
   const handleRefreshTopics = async (onProgress = () => {}, runtimeOverride = null) => {
     if (!reportData || !reportTarget) throw new Error('گزارش فعالی برای به‌روزرسانی وجود ندارد.');
     const globalAi = loadAiSettings();
-    const runtime = runtimeOverride || reportAiRuntime || { provider: '9router', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } };
+    const runtime = runtimeOverride || reportAiRuntime || { provider: 'gemini', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } };
     onProgress('ساخت عبارت‌های جست‌وجو از صنعت، مخاطب و خدمات گزارش...');
     const topicDraft = reportData.audienceTopicDraft || { chunks: {} };
     const saveTopicDraft = async () => {
@@ -439,7 +439,7 @@ export default function App() {
       setReportData(repaired); setReportTarget(savedTarget); setIsMock(false); setAppState(STATE.REPORT);
       setCurrentProjectId(id);
       const globalAi = loadAiSettings();
-      setReportAiRuntime({ provider: '9router', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } });
+      setReportAiRuntime({ provider: 'gemini', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } });
     }
   };
 
@@ -463,7 +463,7 @@ export default function App() {
 
   const globalAiRuntime = reportAiRuntime || (() => {
     const settings = loadAiSettings();
-    return { provider: '9router', config: { model: settings.model, fallbackModels: settings.fallbackModels } };
+    return { provider: 'gemini', config: { model: settings.model, fallbackModels: settings.fallbackModels } };
   })();
   const dashboardTarget = reportTarget && {
     ...reportTarget,

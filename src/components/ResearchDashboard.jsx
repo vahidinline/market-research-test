@@ -1111,23 +1111,8 @@ function AudienceTopics({
       <div className="rd-topic-ai">
         {!readOnly && (
           <>
-            <div>
-              <button
-                type="button"
-                className={provider === 'gemini' ? 'active' : ''}
-                onClick={() => onProvider('gemini')}
-                disabled={busy}>
-                Gemini
-              </button>
-              <button
-                type="button"
-                className={provider === '9router' ? 'active' : ''}
-                onClick={() => onProvider('9router')}
-                disabled={busy}>
-                9Router
-              </button>
-            </div>
-            {provider === '9router' && models.length ? (
+            <div>Google Gemini</div>
+            {provider === 'gemini' && models.length ? (
               <select
                 value={model}
                 onChange={(event) => onModel(event.target.value)}
@@ -1303,7 +1288,7 @@ export default function ResearchDashboard({
     purpose: 'تصمیم‌گیری درباره جایگاه رقابتی و اولویت‌های رشد',
     slideCount: 16,
   });
-  const [presentationProvider, setPresentationProvider] = useState('9router');
+  const [presentationProvider, setPresentationProvider] = useState('gemini');
   const [presentationModel, setPresentationModel] = useState(
     presentationAi?.config?.model || target?.aiPolicy?.primaryModel || '',
   );
@@ -1314,7 +1299,7 @@ export default function ResearchDashboard({
   const [topicsBusy, setTopicsBusy] = useState(false);
   const [topicsError, setTopicsError] = useState('');
   const [topicsProgress, setTopicsProgress] = useState('');
-  const [topicsProvider, setTopicsProvider] = useState('9router');
+  const [topicsProvider, setTopicsProvider] = useState('gemini');
   const [topicsModel, setTopicsModel] = useState(
     presentationAi?.config?.model || target?.aiPolicy?.primaryModel || '',
   );
@@ -1335,7 +1320,7 @@ export default function ResearchDashboard({
     setTopicsProgress('آماده‌سازی جمع‌آوری مستقل موضوعات…');
     try {
       const runtime = {
-        provider: '9router',
+        provider: 'gemini',
         config: {
           model: topicsModel.trim(),
           fallbackModels: target?.aiPolicy?.fallbackModels || [],
@@ -1392,7 +1377,7 @@ export default function ResearchDashboard({
             setTopicsProvider(provider);
             setTopicsModel(
               provider === 'gemini'
-                ? import.meta.env.VITE_GEMINI_MODEL || 'gemini-3.5-flash-lite'
+                ? target?.aiPolicy?.primaryModel || 'gemini-3.8-flash'
                 : '',
             );
           }}
@@ -1424,7 +1409,7 @@ export default function ResearchDashboard({
     ],
   );
   useEffect(() => {
-    if (!presentationOpen || presentationProvider !== '9router') return;
+    if (!presentationOpen || presentationProvider !== 'gemini') return;
     let active = true;
     setPresentationModelsLoading(true);
     setPresentationModelsError('');
@@ -1462,7 +1447,7 @@ export default function ResearchDashboard({
     };
   }, [presentationOpen, presentationProvider]);
   useEffect(() => {
-    if (topicsProvider !== '9router') return;
+    if (topicsProvider !== 'gemini') return;
     let active = true;
     setTopicsModelsLoading(true);
     fetch('/api/ai?action=models', { cache: 'no-store' })
@@ -1505,7 +1490,7 @@ export default function ResearchDashboard({
     setPresentationSuccess('');
     try {
       const runtime = {
-        provider: '9router',
+        provider: 'gemini',
         config: {
           model: presentationModel.trim(),
           fallbackModels: target?.aiPolicy?.fallbackModels || [],
@@ -1619,45 +1604,17 @@ export default function ResearchDashboard({
               می‌سازد؛ خروجی PowerPoint کاملاً قابل‌ویرایش است.
             </p>
             <div className="presentation-model-section">
-              <div className="presentation-provider-tabs">
-                <button
-                  type="button"
-                  className={presentationProvider === 'gemini' ? 'active' : ''}
-                  onClick={() => {
-                    setPresentationProvider('gemini');
-                    setPresentationModel(
-                      import.meta.env.VITE_GEMINI_MODEL ||
-                        'gemini-3.5-flash-lite',
-                    );
-                    setPresentationError('');
-                  }}>
-                  Google Gemini
-                </button>
-                <button
-                  type="button"
-                  className={presentationProvider === '9router' ? 'active' : ''}
-                  onClick={() => {
-                    setPresentationProvider('9router');
-                    setPresentationModel(
-                      presentationAi?.provider === '9router'
-                        ? presentationAi.config?.model || ''
-                        : '',
-                    );
-                    setPresentationError('');
-                  }}>
-                  9Router
-                </button>
-              </div>
+              <div className="presentation-provider-tabs">Google Gemini</div>
               <label>
                 مدل تولیدکننده پرزنتیشن
-                {presentationProvider === '9router' &&
+                {presentationProvider === 'gemini' &&
                 presentationModels.length ? (
                   <select
                     value={presentationModel}
                     onChange={(event) =>
                       setPresentationModel(event.target.value)
                     }>
-                    <option value="">یک مدل یا Combo انتخاب کنید</option>
+                    <option value="">مدل Gemini را انتخاب کنید</option>
                     {presentationModels.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.id}
@@ -1675,13 +1632,13 @@ export default function ResearchDashboard({
                     placeholder={
                       presentationModelsLoading
                         ? 'در حال دریافت مدل‌ها…'
-                        : 'نام مدل یا Combo'
+                        : 'نام مدل Gemini'
                     }
                   />
                 )}
               </label>
               {presentationModelsLoading && (
-                <small>در حال دریافت مدل‌های فعال 9Router…</small>
+                <small>در حال دریافت مدل فعال Gemini…</small>
               )}
               {presentationModelsError && (
                 <small className="presentation-model-error">

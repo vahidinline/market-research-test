@@ -114,7 +114,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
   const [emailSaveBusy, setEmailSaveBusy] = useState(null);
   const [invitationEditors, setInvitationEditors] = useState({});
   const globalAiSettings = loadAiSettings();
-  const [provider] = useState('9router');
+  const [provider] = useState('gemini');
   const [routerModel, setRouterModel] = useState(
     globalAiSettings.model || (saved?.settings?.routerModel === 'auto'
       ? ''
@@ -150,7 +150,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
         JSON.stringify({
           target: { ...nextTarget, industryBriefing, industryIntelligence },
           competitors: cleanCompetitors,
-          settings: { provider: '9router', routerModel: nextRouterModel, routerFallbackModels: nextRouterFallbackModels },
+          settings: { provider: 'gemini', routerModel: nextRouterModel, routerFallbackModels: nextRouterFallbackModels },
         }),
       );
     } catch {
@@ -194,7 +194,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     return () => { active = false; window.removeEventListener('focus', refresh); };
   }, [projectsRetry]);
   useEffect(() => {
-    if (provider !== '9router') return;
+    if (provider !== 'gemini') return;
     let active = true;
     setRouterModelsLoading(true);
     setRouterModelsError('');
@@ -450,7 +450,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     target.name.trim() &&
     target.industry.trim() &&
     competitors.every((c) => c.name.trim()) &&
-    (provider !== '9router' || Boolean(routerModel.trim()));
+    (provider !== 'gemini' || Boolean(routerModel.trim()));
 
   return (
     <div
@@ -567,11 +567,11 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
               </p>
             </div>
           </div>
-          <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">Provider فعال: Azure Foundry</div>
-          {provider === '9router' && (
+          <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">Provider فعال: Google Gemini</div>
+          {provider === 'gemini' && (
             <div>
               <label className="block text-slate-300 text-sm font-medium mb-2">
-                Deployment فعال Azure Foundry
+                مدل فعال Google Gemini
               </label>
               {routerModelsLoading ? (
                 <div className="w-full bg-slate-900/60 border border-slate-600 text-slate-400 rounded-xl px-4 py-3 text-sm">
@@ -583,7 +583,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                   onChange={(event) => setRouterModel(event.target.value)}
                   className="w-full bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm"
                   dir="ltr">
-                  <option value="">مدل یا Combo را انتخاب کنید</option>
+                  <option value="">مدل Gemini را انتخاب کنید</option>
                   {routerModels.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.id}
@@ -595,7 +595,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                 <input
                   value={routerModel}
                   onChange={(event) => setRouterModel(event.target.value)}
-                  placeholder="مثال: kr/claude-sonnet-4.5 یا نام Combo"
+                  placeholder="نام مدل Gemini"
                   className="w-full bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm"
                   dir="ltr"
                 />
@@ -605,10 +605,10 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                 <p className="text-red-400 text-xs mt-2">{routerModelsError}</p>
               )}
               <p className="text-slate-500 text-xs mt-2">
-                نام Deployment و کلید دسترسی در تنظیمات سرور Azure مشخص می‌شوند.
+                مدل و کلید دسترسی Gemini در تنظیمات سرور مشخص می‌شوند.
               </p>
               <p className="text-slate-500 text-xs mt-1" dir="ltr">
-                Endpoint: https://automatune-resource.services.ai.azure.com/openai/v1/responses
+                Google Gemini API
               </p>
             </div>
           )}
@@ -632,10 +632,10 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                   ×
                 </button>
               </header>
-              <p>Azure Foundry برای تحلیل این پروژه فعال است. مدل اصلی و جایگزین‌ها همراه پروژه ذخیره می‌شوند.</p>
-              {provider === '9router' && (
+              <p>Google Gemini برای تحلیل این پروژه فعال است. مدل از تنظیمات سرور خوانده می‌شود.</p>
+              {provider === 'gemini' && (
                 <div className="settings-model-picker">
-                  <label>Deployment فعال Azure Foundry</label>
+                  <label>مدل فعال Google Gemini</label>
                   {routerModelsLoading ? (
                     <div className="modal-field modal-field-muted">
                       در حال دریافت فهرست مدل‌ها…
@@ -646,7 +646,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                       onChange={(event) => setRouterModel(event.target.value)}
                       className="modal-field"
                       dir="ltr">
-                      <option value="">مدل یا Combo را انتخاب کنید</option>
+                      <option value="">مدل Gemini را انتخاب کنید</option>
                       {routerModels.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.id}
@@ -658,7 +658,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                     <input
                       value={routerModel}
                       onChange={(event) => setRouterModel(event.target.value)}
-                      placeholder="نام مدل یا Combo"
+                      placeholder="نام مدل Gemini"
                       className="modal-field"
                       dir="ltr"
                     />
@@ -676,7 +676,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                 className="connection-test-button"
                 disabled={
                   connectionTesting ||
-                  (provider === '9router' && !routerModel.trim())
+                  (provider === 'gemini' && !routerModel.trim())
                 }
                 onClick={handleTestConnection}>
                 {connectionTesting ? 'در حال تست اتصال…' : 'تست اتصال مدل'}

@@ -4,14 +4,14 @@ export function loadAiSettings() {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) || '{}');
     return {
-      provider: '9router',
+      provider: 'gemini',
       model: String(value.model || '').trim(),
       fallbackModels: Array.isArray(value.fallbackModels)
         ? value.fallbackModels.map((item) => String(item).trim()).filter(Boolean).slice(0, 2)
         : [],
     };
   } catch {
-    return { provider: '9router', model: '', fallbackModels: [] };
+    return { provider: 'gemini', model: '', fallbackModels: [] };
   }
 }
 
@@ -23,5 +23,5 @@ export function saveAiSettings(settings = {}) {
       : [],
   };
   localStorage.setItem(KEY, JSON.stringify(next));
-  return { provider: '9router', ...next };
+  return { provider: 'gemini', ...next };
 }

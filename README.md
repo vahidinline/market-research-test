@@ -72,7 +72,7 @@ Four Recharts scatter maps compare:
 - Tailwind CSS 4
 - Recharts
 - Lucide React
-- Azure Foundry for AI analysis
+- Google Gemini for AI analysis
 - Apify for Instagram profile collection
 - pnpm for package management
 
@@ -83,7 +83,7 @@ Four Recharts scatter maps compare:
 - Node.js 20 or newer
 - pnpm 9 or newer
 - An Apify API token for live Instagram data
-- An Azure Foundry API key for AI analysis
+- A Google Gemini API key for AI analysis
 
 ### Installation
 
@@ -122,18 +122,17 @@ ROOT_PASSWORD=change-this-password
 
 Never commit `.env.local` or real credentials to a public repository.
 
-Keep the Azure Foundry credentials in the Cloudflare Pages
+Keep the Google Gemini credentials in the Cloudflare Pages
 Function environment (not in a `VITE_*` variable):
 
 ```env
-AI_PROVIDER=azure
-AZURE_OPENAI_ENDPOINT=https://automatune-resource.services.ai.azure.com/openai/v1/responses
-AZURE_OPENAI_DEPLOYMENT=gpt-6-astra-1
-AZURE_OPENAI_API_KEY=your_azure_api_key
+AI_PROVIDER=gemini
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
 For local Pages development, place these values in the git-ignored `.dev.vars`
-file. In production, add `AZURE_OPENAI_API_KEY` as an encrypted Pages secret.
+file. In production, add `GEMINI_API_KEY` as an encrypted Pages secret.
 
 ### Run locally
 
@@ -142,7 +141,7 @@ pnpm dev
 ```
 
 Open `http://localhost:5173`. This command builds the frontend and starts the
-Cloudflare worker routes used by Azure Foundry, Apify, projects, and website
+Cloudflare worker routes used by Google Gemini, Apify, projects, and website
 inspection. Use `pnpm dev:frontend` only for frontend-only work that does not
 call these API routes. `pnpm dev:fullstack` remains an alias for `pnpm dev`.
 
@@ -164,35 +163,18 @@ pnpm lint
 
 ## AI providers
 
-The configured provider is Azure Foundry Responses API. The server selects
-`AZURE_OPENAI_DEPLOYMENT`; old project model choices cannot redirect Azure calls.
-The deployment name must match the Azure deployment, which may differ from the
-resource name. The model selector lists this configured name without requesting
-an upstream model catalogue. Use the connection test to verify credentials and deployment.
+The configured provider is Google Gemini GenerateContent. The server selects
+`GEMINI_MODEL`; saved project model choices cannot redirect requests. Set a model
+available to your Google AI Studio project. The connection test sends a small
+request to verify access. The configuration endpoint alone does not verify access.
 
-The supplied quota is 472 requests and 472,000 tokens per minute. Atomic D1
-reservations share a rolling 60-second budget across Worker instances: 424
-requests and 424,800 estimated tokens, plus 150ms spacing to reduce bursts.
-Input UTF-8 bytes plus the maximum output and 512 tokens of overhead are reserved
-conservatively, even when a call fails. This trades throughput for headroom;
-it is not Azure's exact tokenizer or quota estimator. Other apps using the same
-Azure quota remain outside this accounting. A shared cooldown honors Azure 429
-Retry-After (including retry-after-ms), and the browser waits with jitter before
-retrying. Quota responses (429) wait and retry without an attempt cap; they do
-not consume the separate three-attempt budget for network/server failures. The
-loading screen shows a neutral capacity-wait message instead of an error. This
-execution runs while the page is open (also in a background tab); it is not a
-server-side job that continues after closing the browser. Completed checkpoints
-remain in D1 and can be resumed after reopening. Permanent errors still surface.
-D1 quota tables are created automatically; no additional binding is required.
-Missing quota storage prevents requests. Existing heartbeat transport remains
-active while Azure generates its response, with a 180-second Azure upstream deadline and 210-second client deadline.
-Azure Responses are streamed, and only the terminal completed response is accepted.
-
-Local setup: add the key to `.dev.vars`, then restart `pnpm dev`. In production,
-configure the encrypted Pages secret and redeploy. Never put the key in `VITE_*`.
-The older router path remains for compatibility when Azure is explicitly disabled
-and its secret is absent; the checked-in Wrangler configuration enables Azure.
+D1 shares conservative rolling quota reservations across Worker instances.
+These local limits do not represent Google's project-specific quotas. A shared
+cooldown honors HTTP 429 Retry-After, and the browser waits with jitter before
+retrying. The upstream deadline is 180 seconds and the client deadline is 210
+seconds. Completed checkpoints remain in D1 and can be resumed after reopening.
+Only a complete Gemini response is accepted. Keep the key in `.dev.vars` locally
+or an encrypted Pages secret in production. Never put it in a `VITE_*` variable.
 
 The prompt requests a structured JSON response containing the complete research schema. The response parser also handles fenced JSON, surrounding text, and common trailing-comma errors. If an AI response fails, the app retries the AI request using the already-fetched data rather than making another Apify request.
 
@@ -327,11 +309,11 @@ AI-generated research is an assistive input, not a substitute for primary resear
 
 Deploy `market.roxiapp.online` using `pnpm deploy:production`. It checks required
 Cloudflare Pages **encrypted production secrets** before upload, then checks the
-live `/api/ai` configuration endpoint. This GET check does not invoke Azure.
+live `/api/ai` configuration endpoint. This GET check does not invoke Gemini.
 
 Keep credentials in Pages secrets, never in `wrangler.jsonc` or plain-text
 Pages variables: CLI deployment replaces plain-text variables with the local
-`vars` configuration. Required guarded secrets are `AZURE_OPENAI_API_KEY`,
+`vars` configuration. Required guarded secrets are `GEMINI_API_KEY`,
 `APIFY_API_KEY`, `ROOT_EMAIL`, `ROOT_PASSWORD`, and `SENDPULSE_API_KEY`.
-The public Azure endpoint/deployment and actor selection remain in `vars`.
+The public Gemini model and actor selection remain in `vars`.
 Do not report deployment success based only on the static page loading.
