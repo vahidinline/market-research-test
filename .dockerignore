@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+.pnpm-store
+.wrangler
+.env*
+.dev.vars*
+*.zip
+.DS_Store
+tmp
+analysis
+graphify-out

@@ -16,15 +16,11 @@ function storage(t) {
   t.after(() => { for (const [key, value] of Object.entries(prior)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } });
 }
 
-test('7 MB draft survives localStorage quota exhaustion, offline server and reload', async t => {
+test('offline MongoDB saves fail explicitly for large drafts', async t => {
   storage(t);
-  t.mock.method(localStorage, 'setItem', () => { throw new DOMException('full', 'QuotaExceededError'); });
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
   const snapshot = { id: 'large', _draft: { stage: 'scoring', content: 'ش'.repeat(3500000) } };
-  const saved = await saveProject(snapshot, { name: 'Large draft' });
-  assert.equal(saved.persistence, 'local');
-  const loaded = await loadProject('large');
-  assert.deepEqual(loaded._draft, snapshot._draft);
+  await assert.rejects(saveProject(snapshot, { name: 'Large draft' }), /offline/);
 });
 
 test('legacy archive and IndexedDB merge without losing other drafts; deleted drafts stay deleted', async t => {
@@ -85,7 +81,7 @@ test('transient server failure retries; HTML success cannot falsely confirm pers
   assert.equal((await saveProject({ id: 'retry' }, { name: 'Test' })).persistence, 'remote');
   assert.equal(calls, 2);
   t.mock.method(globalThis, 'fetch', async () => new Response('<html>unavailable</html>'));
-  assert.equal((await saveProject({ id: 'retry' }, { name: 'Test' })).persistence, 'local');
+  await assert.rejects(saveProject({ id: 'retry' }, { name: 'Test' }), /MongoDB/);
 });
 
 test('resuming many cached outputs saves once, while a new output still requires a durable save', async () => {

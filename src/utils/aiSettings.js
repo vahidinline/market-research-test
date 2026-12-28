@@ -1,27 +1,12 @@
 const KEY = 'market_research_ai_settings';
-
 export function loadAiSettings() {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return {
-      provider: 'gemini',
-      model: String(value.model || '').trim(),
-      fallbackModels: Array.isArray(value.fallbackModels)
-        ? value.fallbackModels.map((item) => String(item).trim()).filter(Boolean).slice(0, 2)
-        : [],
-    };
-  } catch {
-    return { provider: 'gemini', model: '', fallbackModels: [] };
-  }
+    return { provider: 'panel', providerId: value.providerId || '', model: value.model || '', fallbackModels: [] };
+  } catch { return { provider: 'panel', providerId: '', model: '', fallbackModels: [] }; }
 }
-
 export function saveAiSettings(settings = {}) {
-  const next = {
-    model: String(settings.model || '').trim(),
-    fallbackModels: Array.isArray(settings.fallbackModels)
-      ? settings.fallbackModels.map((item) => String(item).trim()).filter(Boolean).slice(0, 2)
-      : [],
-  };
-  localStorage.setItem(KEY, JSON.stringify(next));
-  return { provider: 'gemini', ...next };
+  const value = { providerId: settings.providerId || '', model: settings.model || '' };
+  try { localStorage.setItem(KEY, JSON.stringify(value)); } catch { /* storage unavailable */ }
+  return { provider: 'panel', ...value, fallbackModels: [] };
 }

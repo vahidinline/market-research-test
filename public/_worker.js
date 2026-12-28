@@ -780,8 +780,11 @@ async function geminiAi(request, env) {
 }
 
 async function ai(request, env) {
-  if (env.AI_PROVIDER === 'gemini') return geminiAi(request, env);
-  if (env.AI_PROVIDER === 'azure' || (!env.AI_PROVIDER && env.AZURE_OPENAI_API_KEY)) return azureAi(request, env);
+  // Legacy Azure is available only for explicitly enabled compatibility tests.
+  // Stale Pages variables or secrets must never select it for production.
+  if (env.ENABLE_LEGACY_AZURE === 'true' && env.AI_PROVIDER === 'azure') return azureAi(request, env);
+  if (env.ENABLE_LEGACY_ROUTER === 'true' && env.AI_PROVIDER === '9router') { /* legacy path below */ }
+  else return geminiAi(request, env);
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
   const log = (event, details = {}) =>

@@ -22,7 +22,7 @@ for (let attempt = 0; attempt < 6; attempt++) {
   try {
     const response = await fetch('https://market.roxiapp.online/api/ai', { signal: AbortSignal.timeout(15000), cache: 'no-store' });
     const body = await response.json();
-    if (response.ok && body.ok && body.provider === 'gemini' && body.models?.length) { healthy = true; break; }
+    if (response.ok && body.ok && body.provider === 'gemini' && body.models?.some(model => model.id === 'gemini-3.8-flash')) { healthy = true; break; }
   } catch { /* Retry propagation/network failures, but never report success. */ }
   if (attempt < 5) await new Promise(resolve => setTimeout(resolve, 5000));
 }

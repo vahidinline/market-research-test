@@ -86,7 +86,7 @@ async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, fo
       searchStringsArray: scopedQueries,
       maxCrawledPlacesPerSearch: 40,
       language: target.audienceLanguage === 'en' || isGlobalLocation(target.location) ? 'en' : 'fa',
-    });
+    }, { refresh: forceRefresh });
     await saveIndustryResearchCache(cacheKey, { ...(cached || {}), maps, instagram: cached?.instagram || [], modelSearches: cached?.modelSearches || {} });
   } else onProgress('داده خام Google Maps از کش قابل ادامه بارگذاری شد...');
   let instagram = [];
@@ -111,14 +111,16 @@ async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, fo
         .filter(Boolean)
         .filter((name, index, names) => names.indexOf(name) === index)
         .slice(0, 30);
+      // The Actor accepts comma-separated terms without punctuation inside a term.
       const instagramQueries = [query, ...businessQueries]
+        .map(term => String(term).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim())
         .filter(Boolean)
-        .join(', ');
+        .join(',');
       instagram = await runApifyActor(apiToken, 'apify~instagram-search-scraper', {
         search: instagramQueries,
         searchType: 'user',
         searchLimit: 5,
-      });
+      }, { refresh: forceRefresh });
       instagramStatus = 'succeeded';
     } catch (error) {
       console.warn('Instagram industry discovery skipped:', error);
@@ -132,7 +134,7 @@ async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, fo
       try {
         const targetProfiles = await runApifyActor(apiToken, 'apify~instagram-profile-scraper', {
           usernames: [normalizeInstagramHandle(target.instagramHandle)],
-        });
+        }, { refresh: forceRefresh });
         instagram = [...instagram, ...targetProfiles.map((profile) => ({
           ...profile,
           username: profile.username || target.instagramHandle,
@@ -157,7 +159,7 @@ async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, fo
 
 async function persistPipeline(cacheKey, result) {
   const saved = await saveIndustryResearchCache(cacheKey, { ...(result.rawCache || {}), pipelineVersion: PIPELINE_VERSION, pipeline: result.pipeline || {} });
-  if (!saved.d1Saved) throw Object.assign(new Error('ذخیره مرحله تحلیل در دیتابیس ناموفق بود؛ نسخه محلی حفظ شد.'), { code: 'STORAGE_FAILED' });
+  if (!saved.mongoSaved) throw Object.assign(new Error('ذخیره مرحله تحلیل در MongoDB تأیید نشد.'), { code: 'STORAGE_FAILED' });
   return { persistence: 'remote' };
 }
 
@@ -183,7 +185,7 @@ async function runSourceEvidenceStage({ cacheKey, result, onProgress, forceRefre
   const next = { ...existing };
   for (const business of pending) {
     const id = business.canonicalId || businessKey(business);
-    try { next[id] = await inspectWebsite(business.website); }
+    try { next[id] = await inspectWebsite(business.website, { refresh: forceRefresh }); }
     catch { next[id] = null; }
     result.pipeline = { ...(result.pipeline || {}), sourceEvidenceByBusiness: next };
     await persistPipeline(cacheKey, result);
@@ -195,7 +197,7 @@ async function runTargetSourceEvidenceStage({ cacheKey, result, target, onProgre
   if (!target.website) return result.pipeline?.targetSourceEvidence || null;
   if (!forceRefresh && result.pipeline?.targetSourceEvidence) return result.pipeline.targetSourceEvidence;
   onProgress('بررسی وب‌سایت رسمی کسب‌وکار هدف...');
-  const evidence = await inspectWebsite(target.website);
+  const evidence = await inspectWebsite(target.website, { refresh: forceRefresh });
   result.pipeline = { ...(result.pipeline || {}), targetSourceEvidence: evidence };
   await persistPipeline(cacheKey, result);
   return evidence;

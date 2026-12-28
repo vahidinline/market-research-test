@@ -1,3 +1,4 @@
+import { mapConcurrent } from './utils/analysisStages.js';
 import { readReportRoute, reportUrl } from './utils/reportRoute.js';
 import { restoreSocialCriteria, needsDigitalCriteriaReview } from './utils/socialCriteria.js';
 import { researchScope } from './utils/researchPolicy.js';
@@ -94,9 +95,9 @@ export default function App() {
   const beginDraft = (form, snapshot = null) => {
     activeDraft.current = {
       id: snapshot?.id || crypto.randomUUID(), projectMeta: snapshot?._project,
-      data: snapshot?._draft ? normalizeDraft(snapshot._draft) : { form: { provider: 'gemini', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } }, stage: 'form', chunks: { methodology: {}, completion: {} } },
+      data: snapshot?._draft ? normalizeDraft(snapshot._draft) : { form: { provider: form.provider, target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { providerId: form.aiConfig?.providerId, model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } }, stage: 'form', chunks: { methodology: {}, completion: {} } },
     };
-    if (snapshot?._draft?.stage === 'form') activeDraft.current.data.form = { provider: 'gemini', target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } };
+    if (snapshot?._draft?.stage === 'form') activeDraft.current.data.form = { provider: form.provider, target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { providerId: form.aiConfig?.providerId, model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } };
     return activeDraft.current.data;
   };
   const checkpoint = (phase) => ({
@@ -152,6 +153,8 @@ export default function App() {
       draft.error = null;
       if (draft.stage === 'form') draft.stage = 'collecting';
       await persistDraft();
+      // Keep the durable draft address in the URL so a reload can recover it.
+      if (activeDraft.current) navigateReport(activeDraft.current.id, 'industry', true);
       if (draft.preliminary) {
         const savedModel = draft.approvedModel || draft.preliminary.cpmModel;
         const needsReview = needsDigitalCriteriaReview(savedModel);
@@ -198,13 +201,14 @@ export default function App() {
         setLoadingMessage('مرحله ۲ از ۶: دریافت پست‌ها و Reels عمومی...');
         posts = await fetchInstagramPosts(apifyToken, allHandles, 30);
         profilesCache.current.set(`${cacheKey}:posts`, posts);
-        setLoadingMessage('ذخیره فوری داده خام در D1 و حافظه مرورگر...');
+        setLoadingMessage('ذخیره داده خام در MongoDB...');
         const compactPosts = posts.map((post) => ({
+          ...post, raw: post,
           ownerUsername: post.ownerUsername || post.username || post.owner?.username || '',
           profileUrl: post.profileUrl || post.inputUrl || '',
           type: post.type || post.mediaType || '', isVideo: Boolean(post.isVideo),
           timestamp: post.timestamp || post.takenAt || post.taken_at || post.date || null,
-          caption: String(post.caption || post.text || '').slice(0, 1200),
+          caption: String(post.caption || post.text || ''),
           likesCount: post.likesCount ?? post.likes ?? 0,
           commentsCount: post.commentsCount ?? post.comments ?? 0,
           videoViewCount: post.videoViewCount ?? post.videoPlayCount ?? post.views ?? 0,
@@ -244,7 +248,7 @@ export default function App() {
       };
 
       setLoadingMessage('مرحله ۴ از ۶: بررسی Websiteهای ثبت‌شده...');
-      const websiteData = await Promise.all([target, ...competitors].map((business) => inspectWebsite(business.website)));
+      const websiteData = await mapConcurrent([target, ...competitors], 3, business => inspectWebsite(business.website));
       const platformData = await collectAllPlatformData(apifyToken, [target, ...competitors], target);
       profilesData = {
         target: enrichBusiness(target, websiteData[0], platformData[0]),
@@ -302,7 +306,7 @@ export default function App() {
       analysis = enforceReportIntegrity(analysis, profilesData);
       setReportTarget(target);
       setReportData(analysis);
-      const savedProject = await saveProject({ ...analysis, indicatorVersions: draft.indicatorVersions || [], approvedModel: draft.approvedModel, id: activeDraft.current.id, _project: activeDraft.current.projectMeta }, target);
+      const savedProject = await saveProject({ ...analysis, _rawSources: profilesData, indicatorVersions: draft.indicatorVersions || [], approvedModel: draft.approvedModel, id: activeDraft.current.id, _project: activeDraft.current.projectMeta }, target);
       if (savedProject.persistence !== 'remote') setDraftNotice('گزارش نهایی در این مرورگر ذخیره شد؛ سرور در دسترس نبود.');
       activeDraft.current = null;
       setLoadedDraft(null);
@@ -370,7 +374,7 @@ export default function App() {
   const handleRefreshTopics = async (onProgress = () => {}, runtimeOverride = null) => {
     if (!reportData || !reportTarget) throw new Error('گزارش فعالی برای به‌روزرسانی وجود ندارد.');
     const globalAi = loadAiSettings();
-    const runtime = runtimeOverride || reportAiRuntime || { provider: 'gemini', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } };
+    const runtime = runtimeOverride || reportAiRuntime || { provider: 'panel', config: { providerId: globalAi.providerId, model: globalAi.model, fallbackModels: globalAi.fallbackModels } };
     onProgress('ساخت عبارت‌های جست‌وجو از صنعت، مخاطب و خدمات گزارش...');
     const topicDraft = reportData.audienceTopicDraft || { chunks: {} };
     const saveTopicDraft = async () => {
@@ -385,7 +389,7 @@ export default function App() {
     topicDraft.searchQueries = searchQueries;
     await saveTopicDraft();
     onProgress('بررسی شواهد وب و اینستاگرام و کانال‌های اختیاری انتخاب‌شده...');
-    const platformData = topicDraft.platformData || (hasOptionalChannels ? await collectTopicDiscoveryData(import.meta.env.VITE_APIFY_API_KEY || '', searchQueries, reportTarget) : {});
+    const platformData = topicDraft.platformData || (hasOptionalChannels ? await collectTopicDiscoveryData('', searchQueries, reportTarget) : {});
     topicDraft.platformData = platformData;
     await saveTopicDraft();
     onProgress('تحلیل سیگنال‌ها و ساخت ۵۰ موضوع پرتکرار...');
@@ -410,7 +414,9 @@ export default function App() {
     if (snapshot) {
       if (snapshot._draft) {
         if (!shouldResumeDraft(snapshot._draft)) { setLoadedDraft({ ...snapshot, id }); setAppState(STATE.FORM); setDraftNotice('پیش‌نویس فرم بازیابی شد؛ برای شروع تحلیل، دکمه شروع را بزنید.'); return; }
-        await handleSubmit({ ...snapshot._draft.form, apifyToken: import.meta.env.VITE_APIFY_API_KEY || '', _resumeSnapshot: { ...snapshot, id } });
+        // Loading the route ends once the draft is restored. Analysis has its
+        // own loading and error UI and can take several minutes.
+        void handleSubmit({ ...snapshot._draft.form, apifyToken: '', _resumeSnapshot: { ...snapshot, id } });
         return;
       }
       const savedTarget = snapshot._project?.target || { name: 'پروژه ذخیره‌شده' };
@@ -423,9 +429,9 @@ export default function App() {
         .map(normalizeInstagramHandle).filter(Boolean);
       const signature = [...new Set(handles.map((handle) => handle.toLowerCase()))].sort().join('|');
       const cacheKey = `instagram-v2:${signature}`;
-      const { payload: cached } = handles.length ? await loadResearchCacheFromKeys([cacheKey, signature]) : { payload: null };
+      const { payload: cached } = snapshot._rawSources ? { payload: null } : handles.length ? await loadResearchCacheFromKeys([cacheKey, signature]) : { payload: null };
       if (!isActive()) return;
-      let repaired = enforceReportIntegrity(snapshot, { target: savedTarget, competitors: savedCompetitors });
+      let repaired = enforceReportIntegrity(snapshot, snapshot._rawSources || { target: savedTarget, competitors: savedCompetitors });
       if (cached?.profiles && cached?.posts) {
         const profileMap = Object.fromEntries(cached.profiles.map((profile) => [normalizeInstagramHandle(profile.username).toLowerCase(), profile]));
         const enrich = (business) => {
@@ -439,7 +445,7 @@ export default function App() {
       setReportData(repaired); setReportTarget(savedTarget); setIsMock(false); setAppState(STATE.REPORT);
       setCurrentProjectId(id);
       const globalAi = loadAiSettings();
-      setReportAiRuntime({ provider: 'gemini', config: { model: globalAi.model, fallbackModels: globalAi.fallbackModels } });
+      setReportAiRuntime({ provider: 'panel', config: { providerId: globalAi.providerId, model: globalAi.model, fallbackModels: globalAi.fallbackModels } });
     }
   };
 
@@ -453,6 +459,9 @@ export default function App() {
       if (current.currentProjectId) current.reset();
       return;
     }
+    // A submit has already started this draft in this tab. Changing the URL
+    // must not start a second analysis of the same draft.
+    if (activeDraft.current?.id === route.projectId) return;
     if (current.currentProjectId === route.projectId && current.appState === STATE.REPORT) return;
     setRouteLoad({ loading: true, error: '' });
     current.load(route.projectId, () => active)
@@ -463,11 +472,12 @@ export default function App() {
 
   const globalAiRuntime = reportAiRuntime || (() => {
     const settings = loadAiSettings();
-    return { provider: 'gemini', config: { model: settings.model, fallbackModels: settings.fallbackModels } };
+    return { provider: 'panel', config: { providerId: settings.providerId, model: settings.model, fallbackModels: settings.fallbackModels } };
   })();
   const dashboardTarget = reportTarget && {
     ...reportTarget,
     aiPolicy: {
+      providerId: globalAiRuntime.config.providerId,
       primaryModel: globalAiRuntime.config.model,
       fallbackModels: globalAiRuntime.config.fallbackModels,
       strategy: 'ordered-failover',

@@ -26,3 +26,8 @@ dist-ssr
 *.sw?
 
 .env
+
+# Server credentials
+.env.server
+.env.server.*
+!.env.server.example

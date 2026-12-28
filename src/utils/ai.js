@@ -14,7 +14,7 @@ import { withDeadline } from './deadline.js';
 import { retryAiRequest } from './aiRetry.js';
 import { researchScope, sampleMetadata, RESEARCH_RULES } from './researchPolicy.js';
 import { businessEvidence, validateIndicatorEvidence, sanitizeProfileAnalysis, preserveIndicatorIds } from './researchEvidence.js';
-import { createStageRunner, promptBudget } from './analysisStages.js';
+import { createStageRunner, promptBudget, mapConcurrent } from './analysisStages.js';
 
 const compactWebsiteData = (websiteData, textLimit, pageLimit, pageTextLimit) => {
   if (!websiteData) return null;
@@ -267,11 +267,8 @@ export async function prepareResearchMethodology(provider, config, target, compe
     return { ...generated, name: business.name, instagramHandle: business.instagramHandle, website: business.website, isTarget: role === 'target' };
   };
   const targetAnalysis = await analyzeBusinessProfile(profilesData.target, `تحلیل کسب‌وکار هدف: ${profilesData.target.name}...`, 'target');
-  const competitorAnalysis = [];
-  for (let index = 0; index < profilesData.competitors.length; index += 1) {
-    const business = profilesData.competitors[index];
-    competitorAnalysis.push(await analyzeBusinessProfile(business, `تحلیل رقیب ${index + 1} از ${profilesData.competitors.length}: ${business.name}...`, 'competitor'));
-  }
+  const competitorAnalysis = await mapConcurrent(profilesData.competitors, 3, (business, index) =>
+    analyzeBusinessProfile(business, `تحلیل رقیب ${index + 1} از ${profilesData.competitors.length}: ${business.name}...`, 'competitor'));
   if (competitorAnalysis.length !== competitors.length) {
     throw new Error(`گزارش رقبا ناقص است: ${competitorAnalysis.length} از ${competitors.length} رقیب تحلیل شد.`);
   }
@@ -356,9 +353,7 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
     },
   });
   const evaluationTargets = [profilesData.target, ...profilesData.competitors];
-  const cpmEvaluations = [];
-  for (let index = 0; index < evaluationTargets.length; index += 1) {
-    const business = evaluationTargets[index];
+  const cpmEvaluations = await mapConcurrent(evaluationTargets, 3, async (business, index) => {
     const evidence = businessEvidence(business);
     const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence };
     const factorScores = {};
@@ -370,8 +365,8 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
       ), value => { calculateCpmRow(unitModel, value?.evaluation || value, identity); return value; });
       Object.assign(factorScores, (evaluated.evaluation || evaluated).factorScores);
     }
-    cpmEvaluations.push(calculateCpmRow(cpmModel, { factorScores }, identity));
-  }
+    return calculateCpmRow(cpmModel, { factorScores }, identity);
+  });
   onProgress('ساخت مقدمه کیفی فاکتورها در بخش‌های کوچک...');
   const factorOverviews = await generateFactorOverviews({ model: cpmModel, evaluations: cpmEvaluations, run, config, language: target.outputLanguage });
   let audienceTopics = checkpoint?.chunks?.audienceTopics;
@@ -520,15 +515,16 @@ async function performAiProxyOnce(payload, signal) {
 }
 
 export async function testAiConnection(provider, config = {}) {
-  if (!config.model) throw new Error('مدل Gemini را در سرور تنظیم کنید.');
+  if (!config.providerId) throw new Error('ارائه‌دهنده را در پنل انتخاب کنید.');
   const { res, data } = await requestAiProxy({
-    provider: 'gemini',
+    provider: 'panel',
+    providerId: config.providerId,
     model: config.model,
     fallbackModels: config.fallbackModels || [],
     prompt: 'فقط این کلمه را به صورت JSON معتبر برگردان: {"status":"ok"}',
   });
   if (!res.ok) throw new Error(data?.error?.message || data?.error || `خطای 9Router: ${res.status}`);
-  return { ok: true, provider: 'gemini', model: data?._routerDiagnostic?.selectedModel || config.model };
+  return { ok: true, provider: 'panel', model: data?._routerDiagnostic?.selectedModel || config.model };
 }
 
 /**
@@ -627,9 +623,9 @@ export async function analyzeWithOpenRouter(
   });
 }
 
-export async function analyzeWith9Router(prompt, model, fallbackModels = [], provider = '9router') {
+export async function analyzeWith9Router(prompt, model, fallbackModels = [], provider = '9router', providerId = '') {
   const budget = promptBudget(prompt);
-  const { res, data } = await requestAiProxy({ provider, model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes, maxOutputTokens: 7000 });
+  const { res, data } = await requestAiProxy({ provider, providerId, model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes });
   if (!res.ok) {
     const details = [data.stage && `مرحله: ${data.stage}`, data.requestId && `شناسه: ${data.requestId}`, data.upstreamStatus && `upstream: ${data.upstreamStatus}`].filter(Boolean).join(' · ');
     throw new Error(`${data.error?.message || data.error || `خطای 9Router: ${res.status}`}${details ? ` (${details})` : ''}`);
@@ -666,6 +662,7 @@ export async function analyzeWith9Router(prompt, model, fallbackModels = [], pro
  * @param {string} prompt
  */
 export async function analyzeWithAI(provider, config, prompt) {
+  if (provider === 'panel') return analyzeWith9Router(prompt, config.model, [], 'panel', config.providerId);
   if (provider === 'gemini') return analyzeWith9Router(prompt, config.model, [], 'gemini');
   if (provider === '9router') return analyzeWith9Router(prompt, config.model, config.fallbackModels || []);
   throw new Error('ارائه‌دهنده تحلیل نامعتبر است.');

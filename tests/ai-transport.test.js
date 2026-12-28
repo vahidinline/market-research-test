@@ -10,7 +10,7 @@ test('AI proxy sends immediate acknowledgement while upstream is still pending',
   t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { resolveUpstream = resolve; markStarted(); }));
   const request = new Request('https://example.test/api/ai', { method: 'POST', headers: { accept: 'application/x-ndjson' }, body: JSON.stringify({ model: 'test', prompt: 'Return JSON' }) });
   const tasks = [];
-  const response = await worker.fetch(request, { NINE_ROUTER_API_KEY: 'test' }, { waitUntil: (task) => tasks.push(task) });
+  const response = await worker.fetch(request, { ENABLE_LEGACY_ROUTER: 'true', AI_PROVIDER: '9router', NINE_ROUTER_API_KEY: 'test' }, { waitUntil: (task) => tasks.push(task) });
   const reader = response.body.getReader();
   const first = await reader.read();
   assert.equal(JSON.parse(new TextDecoder().decode(first.value)).event, 'accepted');

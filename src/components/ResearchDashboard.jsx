@@ -1111,10 +1111,11 @@ function AudienceTopics({
       <div className="rd-topic-ai">
         {!readOnly && (
           <>
-            <div>Google Gemini</div>
+            <div>ارائه‌دهنده انتخاب‌شده در پنل</div>
             {provider === 'gemini' && models.length ? (
               <select
                 value={model}
+                readOnly
                 onChange={(event) => onModel(event.target.value)}
                 disabled={busy}>
                 <option value="">انتخاب مدل</option>
@@ -1128,6 +1129,7 @@ function AudienceTopics({
               <input
                 dir="ltr"
                 value={model}
+                readOnly
                 onChange={(event) => onModel(event.target.value)}
                 disabled={busy}
                 placeholder={
@@ -1288,7 +1290,7 @@ export default function ResearchDashboard({
     purpose: 'تصمیم‌گیری درباره جایگاه رقابتی و اولویت‌های رشد',
     slideCount: 16,
   });
-  const [presentationProvider, setPresentationProvider] = useState('gemini');
+  const [presentationProvider, setPresentationProvider] = useState('panel');
   const [presentationModel, setPresentationModel] = useState(
     presentationAi?.config?.model || target?.aiPolicy?.primaryModel || '',
   );
@@ -1299,7 +1301,7 @@ export default function ResearchDashboard({
   const [topicsBusy, setTopicsBusy] = useState(false);
   const [topicsError, setTopicsError] = useState('');
   const [topicsProgress, setTopicsProgress] = useState('');
-  const [topicsProvider, setTopicsProvider] = useState('gemini');
+  const [topicsProvider, setTopicsProvider] = useState('panel');
   const [topicsModel, setTopicsModel] = useState(
     presentationAi?.config?.model || target?.aiPolicy?.primaryModel || '',
   );
@@ -1320,8 +1322,9 @@ export default function ResearchDashboard({
     setTopicsProgress('آماده‌سازی جمع‌آوری مستقل موضوعات…');
     try {
       const runtime = {
-        provider: 'gemini',
+        provider: 'panel',
         config: {
+          providerId: presentationAi?.config?.providerId || target?.aiPolicy?.providerId,
           model: topicsModel.trim(),
           fallbackModels: target?.aiPolicy?.fallbackModels || [],
         },
@@ -1333,7 +1336,7 @@ export default function ResearchDashboard({
     } finally {
       setTopicsBusy(false);
     }
-  }, [onRefreshTopics, topicsBusy, topicsModel, target]);
+  }, [onRefreshTopics, topicsBusy, topicsModel, target, presentationAi]);
   const sections = useMemo(
     () => ({
       industry: <Industry data={data} target={target} />,
@@ -1490,8 +1493,9 @@ export default function ResearchDashboard({
     setPresentationSuccess('');
     try {
       const runtime = {
-        provider: 'gemini',
+        provider: 'panel',
         config: {
+          providerId: presentationAi?.config?.providerId || target?.aiPolicy?.providerId,
           model: presentationModel.trim(),
           fallbackModels: target?.aiPolicy?.fallbackModels || [],
         },
@@ -1604,13 +1608,14 @@ export default function ResearchDashboard({
               می‌سازد؛ خروجی PowerPoint کاملاً قابل‌ویرایش است.
             </p>
             <div className="presentation-model-section">
-              <div className="presentation-provider-tabs">Google Gemini</div>
+              <div className="presentation-provider-tabs">ارائه‌دهنده انتخاب‌شده در پنل</div>
               <label>
                 مدل تولیدکننده پرزنتیشن
                 {presentationProvider === 'gemini' &&
                 presentationModels.length ? (
                   <select
                     value={presentationModel}
+                    readOnly
                     onChange={(event) =>
                       setPresentationModel(event.target.value)
                     }>
@@ -1626,6 +1631,7 @@ export default function ResearchDashboard({
                   <input
                     dir="ltr"
                     value={presentationModel}
+                    readOnly
                     onChange={(event) =>
                       setPresentationModel(event.target.value)
                     }

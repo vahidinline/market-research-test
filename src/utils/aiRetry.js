@@ -24,6 +24,7 @@ export async function retryAiRequest(send, {
   let failures = 0;
   let quotaWaits = 0;
   let requestAttempt = 0;
+  const startedAt = now();
   while (true) {
     if (requestAttempt++) onRetry({ attempt: requestAttempt });
     let result;
@@ -48,6 +49,9 @@ export async function retryAiRequest(send, {
       if (!error.retryable || failures >= failureDelays.length) throw error;
       reason = 'transient';
       delayMs = failureDelays[failures++];
+    }
+    if (reason === 'quota' && now() - startedAt + delayMs > 600000) {
+      throw Object.assign(new Error('مهلت انتظار سهمیه پایان یافت؛ پیش‌نویس را برای ادامه نگه دارید.'), { retryable: false, code: 'QUOTA_WAIT_LIMIT' });
     }
     delayMs += Math.floor(random() * 1000);
     onWait({ reason, quotaWaits, delayMs, nextAttempt: requestAttempt + 1 });

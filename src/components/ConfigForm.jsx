@@ -27,10 +27,11 @@ import {
 } from '../utils/projects';
 import IndustryExplorer from './IndustryExplorer';
 import { testAiConnection } from '../utils/ai';
+import ProviderPanel from './ProviderPanel';
 import { loadAiSettings, saveAiSettings } from '../utils/aiSettings';
 import { useLanguage } from '../i18n.jsx';
 
-const APIFY_TOKEN = import.meta.env.VITE_APIFY_API_KEY || '';
+const APIFY_TOKEN = '';
 
 const defaultCompetitor = () => ({
   name: '',
@@ -114,18 +115,16 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
   const [emailSaveBusy, setEmailSaveBusy] = useState(null);
   const [invitationEditors, setInvitationEditors] = useState({});
   const globalAiSettings = loadAiSettings();
-  const [provider] = useState('gemini');
+  const provider = 'panel';
+  const [providerId, setProviderId] = useState(globalAiSettings.providerId || '');
   const [routerModel, setRouterModel] = useState(
     globalAiSettings.model || (saved?.settings?.routerModel === 'auto'
       ? ''
       : saved?.settings?.routerModel || ''),
   );
-  const [routerFallbackModels, setRouterFallbackModels] = useState(
+  const [routerFallbackModels] = useState(
     globalAiSettings.fallbackModels.length ? globalAiSettings.fallbackModels : (saved?.settings?.routerFallbackModels || []).filter(Boolean),
   );
-  const [routerModels, setRouterModels] = useState([]);
-  const [routerModelsError, setRouterModelsError] = useState('');
-  const [routerModelsLoading, setRouterModelsLoading] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectionTesting, setConnectionTesting] = useState(false);
   const [connectionMessage, setConnectionMessage] = useState('');
@@ -150,7 +149,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
         JSON.stringify({
           target: { ...nextTarget, industryBriefing, industryIntelligence },
           competitors: cleanCompetitors,
-          settings: { provider: 'gemini', routerModel: nextRouterModel, routerFallbackModels: nextRouterFallbackModels },
+          settings: { provider: 'panel', routerModel: nextRouterModel, routerFallbackModels: nextRouterFallbackModels },
         }),
       );
     } catch {
@@ -169,8 +168,8 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     industryIntelligence,
   ]);
   useEffect(() => {
-    saveAiSettings({ model: routerModel, fallbackModels: routerFallbackModels });
-  }, [routerModel, routerFallbackModels]);
+    saveAiSettings({ providerId, model: routerModel });
+  }, [providerId, routerModel, routerFallbackModels]);
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -193,42 +192,6 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     window.addEventListener('focus', refresh);
     return () => { active = false; window.removeEventListener('focus', refresh); };
   }, [projectsRetry]);
-  useEffect(() => {
-    if (provider !== 'gemini') return;
-    let active = true;
-    setRouterModelsLoading(true);
-    setRouterModelsError('');
-    fetch('/api/ai?action=models', { cache: 'no-store' })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok)
-          throw new Error(body.error || `HTTP ${response.status}`);
-        return body.models || [];
-      })
-      .then((models) => {
-        if (!active) return;
-        const normalized = models
-          .map((item) => (typeof item === 'string' ? { id: item } : item))
-          .filter((item) => item.id);
-        setRouterModels(normalized);
-        setRouterModel((current) =>
-          current && normalized.some((item) => item.id === current)
-            ? current
-            : normalized[0]?.id || '',
-        );
-        setRouterFallbackModels((current) => current.filter((id) => normalized.some((item) => item.id === id)));
-      })
-      .catch((error) => {
-        if (active)
-          setRouterModelsError(error.message || 'دریافت مدل‌ها ناموفق بود.');
-      })
-      .finally(() => {
-        if (active) setRouterModelsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [provider]);
   const removeSavedProject = async (id) => {
     await deleteProject(id);
     setProjects((items) => items.filter((project) => project.id !== id));
@@ -403,7 +366,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     onSubmit({
       apifyToken: APIFY_TOKEN,
       provider,
-      aiConfig: { model: routerModel.trim(), fallbackModels: routerFallbackModels },
+      aiConfig: { providerId, model: routerModel.trim(), fallbackModels: routerFallbackModels },
       target: {
         ...target,
         industryBriefing,
@@ -434,7 +397,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     setConnectionMessage('');
     setConnectionError('');
     try {
-      const config = { model: routerModel.trim(), fallbackModels: routerFallbackModels };
+      const config = { providerId, model: routerModel.trim(), fallbackModels: routerFallbackModels };
       await testAiConnection(provider, config);
       setConnectionMessage(
         `اتصال موفق است · ${routerModel}`,
@@ -450,7 +413,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     target.name.trim() &&
     target.industry.trim() &&
     competitors.every((c) => c.name.trim()) &&
-    (provider !== 'gemini' || Boolean(routerModel.trim()));
+    Boolean(providerId && routerModel.trim());
 
   return (
     <div
@@ -541,7 +504,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
           target={target}
           apiToken={APIFY_TOKEN}
           provider={provider}
-          aiConfig={{ model: routerModel.trim(), fallbackModels: routerFallbackModels }}
+          aiConfig={{ providerId, model: routerModel.trim(), fallbackModels: routerFallbackModels }}
           selected={discoveredCompetitors}
           onChange={(items) => {
             setDiscoveredCompetitors(items);
@@ -553,66 +516,6 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
           }}
           onIntelligence={setIndustryIntelligence}
         />
-        <section className="settings-inline-hidden bg-slate-800/60 backdrop-blur border border-slate-700/50 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-violet-500/20 rounded-lg">
-              <Settings size={18} className="text-violet-400" />
-            </div>
-            <div>
-              <span className="text-white font-semibold">
-                تنظیمات مدل تحلیل
-              </span>
-              <p className="text-slate-400 text-xs mt-1">
-                انتخاب برای گزارش بعدی ذخیره می‌شود.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-3 text-sm text-violet-100">Provider فعال: Google Gemini</div>
-          {provider === 'gemini' && (
-            <div>
-              <label className="block text-slate-300 text-sm font-medium mb-2">
-                مدل فعال Google Gemini
-              </label>
-              {routerModelsLoading ? (
-                <div className="w-full bg-slate-900/60 border border-slate-600 text-slate-400 rounded-xl px-4 py-3 text-sm">
-                  در حال دریافت فهرست مدل‌ها…
-                </div>
-              ) : routerModels.length ? (
-                <select
-                  value={routerModel}
-                  onChange={(event) => setRouterModel(event.target.value)}
-                  className="w-full bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm"
-                  dir="ltr">
-                  <option value="">مدل Gemini را انتخاب کنید</option>
-                  {routerModels.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.id}
-                      {item.owned_by ? ` · ${item.owned_by}` : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  value={routerModel}
-                  onChange={(event) => setRouterModel(event.target.value)}
-                  placeholder="نام مدل Gemini"
-                  className="w-full bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm"
-                  dir="ltr"
-                />
-              )}
-              {routerModels.length > 1 && <label className="block text-slate-300 text-sm font-medium mt-4">مدل‌های جایگزین به‌ترتیب اولویت<select multiple value={routerFallbackModels} onChange={(event) => setRouterFallbackModels([...event.target.selectedOptions].map((option) => option.value).filter((id) => id !== routerModel).slice(0, 2))} className="w-full mt-2 min-h-24 bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm" dir="ltr">{routerModels.filter((item) => item.id !== routerModel).map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}</select><span className="block text-slate-500 text-xs mt-1">در خطای موقت، به‌ترتیب تا دو مدل جایگزین امتحان می‌شوند.</span></label>}
-              {routerModelsError && (
-                <p className="text-red-400 text-xs mt-2">{routerModelsError}</p>
-              )}
-              <p className="text-slate-500 text-xs mt-2">
-                مدل و کلید دسترسی Gemini در تنظیمات سرور مشخص می‌شوند.
-              </p>
-              <p className="text-slate-500 text-xs mt-1" dir="ltr">
-                Google Gemini API
-              </p>
-            </div>
-          )}
-        </section>
         <button
           type="button"
           className="settings-trigger"
@@ -632,61 +535,14 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                   ×
                 </button>
               </header>
-              <p>Google Gemini برای تحلیل این پروژه فعال است. مدل از تنظیمات سرور خوانده می‌شود.</p>
-              {provider === 'gemini' && (
-                <div className="settings-model-picker">
-                  <label>مدل فعال Google Gemini</label>
-                  {routerModelsLoading ? (
-                    <div className="modal-field modal-field-muted">
-                      در حال دریافت فهرست مدل‌ها…
-                    </div>
-                  ) : routerModels.length ? (
-                    <select
-                      value={routerModel}
-                      onChange={(event) => setRouterModel(event.target.value)}
-                      className="modal-field"
-                      dir="ltr">
-                      <option value="">مدل Gemini را انتخاب کنید</option>
-                      {routerModels.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.id}
-                          {item.owned_by ? ` · ${item.owned_by}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      value={routerModel}
-                      onChange={(event) => setRouterModel(event.target.value)}
-                      placeholder="نام مدل Gemini"
-                      className="modal-field"
-                      dir="ltr"
-                    />
-                  )}
-                  {routerModelsError && (
-                    <p className="settings-model-error">{routerModelsError}</p>
-                  )}
-                  <small>
-                    Deployment تنظیم‌شده در سرور برای تحلیل استفاده می‌شود.
-                  </small>
-                </div>
-              )}
-              <button
-                type="button"
-                className="connection-test-button"
-                disabled={
-                  connectionTesting ||
-                  (provider === 'gemini' && !routerModel.trim())
-                }
-                onClick={handleTestConnection}>
-                {connectionTesting ? 'در حال تست اتصال…' : 'تست اتصال مدل'}
-              </button>
-              {connectionMessage && (
-                <p className="connection-success">✓ {connectionMessage}</p>
-              )}
-              {connectionError && (
-                <p className="settings-model-error">✕ {connectionError}</p>
-              )}
+              <ProviderPanel selected={providerId} onSelect={item => {
+                setProviderId(item?.id || '');
+                setRouterModel(item?.model || '');
+              }} />
+              <button type="button" className="connection-test-button" disabled={connectionTesting || !providerId}
+                onClick={handleTestConnection}>{connectionTesting ? 'در حال تست…' : 'تست اتصال مدل'}</button>
+              {connectionMessage && <p className="connection-success">{connectionMessage}</p>}
+              {connectionError && <p className="settings-model-error">{connectionError}</p>}
               <section className="project-transfer" aria-label="انتقال گزارش">
                 <div>
                   <span>انتقال گزارش</span>
@@ -956,7 +812,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
           target={target}
           apiToken={APIFY_TOKEN}
           provider={provider}
-          aiConfig={{ model: routerModel.trim(), fallbackModels: routerFallbackModels }}
+          aiConfig={{ providerId, model: routerModel.trim(), fallbackModels: routerFallbackModels }}
           selected={discoveredCompetitors}
           onChange={(items) => {
             setDiscoveredCompetitors(items);
@@ -1112,7 +968,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
           <button type="button" disabled={draftBusy || !target.name.trim()} className="w-full py-3 bg-slate-700 rounded-xl text-white" onClick={async () => {
             setDraftBusy(true); setDraftMessage('');
             try {
-              await onSaveDraft({ target: { ...target, industryBriefing, industryIntelligence, outputLanguage: language }, competitors, industryIntelligence, aiConfig: { model: routerModel.trim(), fallbackModels: routerFallbackModels } });
+              await onSaveDraft({ target: { ...target, industryBriefing, industryIntelligence, outputLanguage: language }, competitors, industryIntelligence, aiConfig: { providerId, model: routerModel.trim(), fallbackModels: routerFallbackModels } });
               setProjects(await listProjects()); setDraftMessage('پیش‌نویس در دیتابیس ذخیره شد.');
             } catch (error) { setDraftMessage(error.message); }
             finally { setDraftBusy(false); }

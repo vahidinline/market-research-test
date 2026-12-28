@@ -21,14 +21,14 @@ export function normalizeInstagramHandle(value) {
 /**
  * Run an Apify actor and wait for results
  */
-export async function runApifyActor(apiToken, actorId, input) {
-  return startAndCollectApifyRun({ apiToken, actorId, input });
+export async function runApifyActor(apiToken, actorId, input, options = {}) {
+  return startAndCollectApifyRun({ actorId, input, refresh: Boolean(options.refresh) });
 }
 
 /** Runs the website crawler configured server-side. The actor ID and Apify token
  * remain in Cloudflare secrets, so neither needs to be shipped in the bundle. */
-export async function runWebsiteCrawler(input) {
-  return startAndCollectApifyRun({ mode: 'website', input });
+export async function runWebsiteCrawler(input, options = {}) {
+  return startAndCollectApifyRun({ mode: 'website', input, refresh: Boolean(options.refresh) });
 }
 
 async function startAndCollectApifyRun(payload) {
@@ -39,16 +39,23 @@ async function startAndCollectApifyRun(payload) {
     if (Array.isArray(body.items)) return body.items;
     const collectionQuery = `collectionKey=${encodeURIComponent(body.collectionKey)}`;
     let status=body.status;
-    for(let attempt=0; ['READY','RUNNING','TIMING-OUT','ABORTING'].includes(status) && attempt<120; attempt++){
-      await new Promise(resolve=>setTimeout(resolve,2000));
-      const response=await fetch(`/api/apify?action=status&${collectionQuery}`); const state=await response.json().catch(()=>({}));
-      if(!response.ok) throw new Error(state.error||`Apify status failed (${response.status})`); status=state.status;
+    let failures = 0;
+    for (let attempt = 0; ['READY','RUNNING','TIMING-OUT','ABORTING'].includes(status) && attempt < 900; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(20000, 5000 + failures * 2500)));
+      try {
+        const response = await fetch(`/api/apify?action=status&${collectionQuery}`);
+        const state = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(state.error || `Apify status failed (${response.status})`);
+        status = state.status; failures = 0;
+      } catch (error) {
+        if (++failures > 6) throw error;
+      }
     }
     if(status!=='SUCCEEDED') throw new Error(`اجرای Apify با وضعیت ${status||'UNKNOWN'} پایان یافت.`);
     const result=await fetch(`/api/apify?action=results&${collectionQuery}&limit=500`); const dataset=await result.json().catch(()=>({}));
     if(!result.ok) throw new Error(dataset.error||`Apify dataset failed (${result.status})`); return dataset.items||[];
   } catch (error) {
-    if (error instanceof TypeError) throw new Error('ارتباط با سرویس جمع‌آوری داده برقرار نشد. Cloudflare Pages Function /api/apify در دسترس نیست.');
+    if (error instanceof TypeError) throw new Error('ارتباط با سرویس جمع‌آوری داده برقرار نشد. سرویس /api/apify در دسترس نیست.');
     throw error;
   }
   /* Direct browser implementation retained below for reference, but intentionally unreachable. */
@@ -101,18 +108,26 @@ async function startAndCollectApifyRun(payload) {
 /**
  * Fetch Instagram profiles for a list of usernames using apify/instagram-profile-scraper
  */
+async function mapLimited(items, limit, operation) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await operation(items[index]);
+    }
+  }));
+  return results;
+}
+
 export async function fetchInstagramProfiles(apiToken, usernames) {
   const normalizedUsernames = usernames.map(normalizeInstagramHandle).filter((name) => /^[A-Za-z0-9._-]+$/.test(name));
   if (!normalizedUsernames.length) return [];
-  const results = [];
-  for (const username of [...new Set(normalizedUsernames.map(value => value.toLowerCase()))]) results.push(...await runApifyActor(
-    apiToken,
-    'apify~instagram-profile-scraper',
-    {
-      usernames: [username],
-    },
-  ));
-  return results;
+  const handles = [...new Set(normalizedUsernames.map(value => value.toLowerCase()))];
+  return (await mapLimited(handles, 3, username => runApifyActor(
+    apiToken, 'apify~instagram-profile-scraper', { usernames: [username] },
+  ))).flat();
 }
 
 /** Fetch recent public posts/reels for profile handles. Kept separate from profile
@@ -120,13 +135,10 @@ export async function fetchInstagramProfiles(apiToken, usernames) {
 export async function fetchInstagramPosts(apiToken, usernames, resultsLimit = 30) {
   const normalizedUsernames = usernames.map(normalizeInstagramHandle).filter((name) => /^[A-Za-z0-9._-]+$/.test(name));
   if (!normalizedUsernames.length) return [];
-  const results = [];
-  for (const username of [...new Set(normalizedUsernames.map(value => value.toLowerCase()))]) results.push(...await runApifyActor(apiToken, 'apify~instagram-scraper', {
-    directUrls: [`https://www.instagram.com/${username}/`],
-    resultsLimit,
-    resultsType: 'posts',
-  }));
-  return results;
+  const handles = [...new Set(normalizedUsernames.map(value => value.toLowerCase()))];
+  return (await mapLimited(handles, 3, username => runApifyActor(apiToken, 'apify~instagram-scraper', {
+    directUrls: ['https://www.instagram.com/' + username + '/'], resultsLimit, resultsType: 'posts',
+  }))).flat();
 }
 
 export function summarizeInstagramPosts(posts = [], followers = 0) {
@@ -174,6 +186,7 @@ export function summarizeInstagramPosts(posts = [], followers = 0) {
 export function normalizeProfile(rawProfile) {
   if (!rawProfile) return null;
   return {
+    ...rawProfile, raw: rawProfile,
     username: rawProfile.username || rawProfile.handle || '',
     fullName: rawProfile.fullName || rawProfile.name || '',
     biography: rawProfile.biography || rawProfile.bio || '',

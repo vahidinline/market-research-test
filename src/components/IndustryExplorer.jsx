@@ -37,6 +37,18 @@ export default function IndustryExplorer({ target, apiToken, provider, aiConfig,
     setScopeNotice('حوزهٔ جغرافیایی یا دامنهٔ بازار تغییر کرد. برای اعمال آن در داده‌های خام، «به‌روزرسانی نقشه» را بزنید.');
   }, [currentScope]);
 
+  useEffect(() => {
+    if (!busy) return;
+    const onRetry = event => {
+      const seconds = Math.ceil((event.detail?.delayMs || 0) / 1000);
+      setMessage(event.detail?.reason === 'quota'
+        ? `در انتظار سهمیه مدل؛ تلاش بعدی حدود ${seconds} ثانیه دیگر.`
+        : `ارتباط مدل دوباره تلاش می‌شود؛ حدود ${seconds} ثانیه دیگر.`);
+    };
+    window.addEventListener('ai-retry', onRetry);
+    return () => window.removeEventListener('ai-retry', onRetry);
+  }, [busy]);
+
   const createReview = async (forceRefresh = false) => {
     setBusy(true); setError(''); setScopeNotice('');
     try {

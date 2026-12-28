@@ -12,7 +12,7 @@ export const BASE_SOCIAL_CRITERIA = FIXED_SOCIAL_CRITERIA.filter(isBaseDigitalCr
 export const BASE_WEBSITE_CRITERIA = FIXED_WEBSITE_CRITERIA.filter(isBaseDigitalCriterion);
 export const PROJECT_DIGITAL_CRITERIA = [...FIXED_SOCIAL_CRITERIA, ...FIXED_WEBSITE_CRITERIA].filter(item => !isBaseDigitalCriterion(item));
 export const needsVisualReview = criterion => fixedSocialCriterion(criterion)?.requires === 'visual' || /visual|storytelling|layout|بصری|چیدمان|داستان.?گویی|کیفیت عکس|هایلایت/i.test(`${criterion?.id} ${criterion?.label}`);
-export const VISUAL_REVIEW_NOTICE = 'عکس‌ها و ویدئوهای این صفحه در این گزارش بررسی نشده‌اند؛ برای کیفیت بصری امتیازی ثبت نشده است.';
+export const VISUAL_REVIEW_NOTICE = 'کیفیت بصری عکس‌ها و ویدئوهای این صفحه ارزیابی نشده است؛ امتیازی ثبت نشده است.';
 
 // Restore the user-supplied reference while preparing/reviewing a methodology.
 // Never call this on a locked report merely to render its existing scores.

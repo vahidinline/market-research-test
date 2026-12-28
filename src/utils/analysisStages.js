@@ -16,7 +16,7 @@ export function promptBudget(prompt, config = {}) {
 const persistedChunks = new WeakMap();
 export function createStageRunner({ execute, checkpoint, config = {}, model = '', log = () => {} }) {
   return async (id, prompt, validate = value => value) => {
-    const key = `${RESEARCH_VERSION}:${id}:${await fingerprint({ prompt, model })}`;
+    const key = `${RESEARCH_VERSION}:${id}:${await fingerprint({ prompt, model, providerId: config.providerId || '' })}`;
     const chunks = checkpoint?.chunks || {};
     const cached = chunks[key];
     const save = async () => {
@@ -66,4 +66,20 @@ export function boundedBatches(items, maxItems = 8, maxBytes = 18000) {
   }
   if (current.length) batches.push(current);
   return batches;
+}
+
+export async function mapConcurrent(items, limit, operation) {
+  const results = new Array(items.length);
+  let next = 0;
+  let failure;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (!failure) {
+      const index = next++;
+      if (index >= items.length) return;
+      try { results[index] = await operation(items[index], index); }
+      catch (error) { failure ||= error; }
+    }
+  }));
+  if (failure) throw failure;
+  return results;
 }

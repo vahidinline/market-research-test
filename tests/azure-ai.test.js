@@ -21,7 +21,7 @@ function environment(t) {
       catch (error) { sqlite.exec('ROLLBACK'); throw error; }
     },
   };
-  return { AI_PROVIDER: 'azure', AZURE_OPENAI_API_KEY: 'test-secret', AZURE_OPENAI_DEPLOYMENT: 'deployment-test',
+  return { ENABLE_LEGACY_AZURE: 'true', AI_PROVIDER: 'azure', AZURE_OPENAI_API_KEY: 'test-secret', AZURE_OPENAI_DEPLOYMENT: 'deployment-test',
     AZURE_OPENAI_ENDPOINT: 'https://example.services.ai.azure.com/openai/v1/responses', DB: db };
 }
 const req = (prompt = 'Return JSON') => new Request('https://app.test/api/ai', { method: 'POST', body: JSON.stringify({ prompt, model: 'old-router-model' }) });

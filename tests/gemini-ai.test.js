@@ -70,3 +70,11 @@ test('Gemini rate limits trigger shared cooldown', async t => {
   assert.equal((await worker.fetch(req(), env)).status, 429);
   assert.equal(calls, 1);
 });
+
+test('stale Azure provider setting cannot override Gemini', async t => {
+  const env = { ...environment(t), AI_PROVIDER: 'azure' };
+  const response = await worker.fetch(new Request('https://app.test/api/ai'), env);
+  const body = await response.json();
+  assert.equal(body.provider, 'gemini');
+  assert.equal(body.models[0].id, 'gemini-3.8-flash');
+});

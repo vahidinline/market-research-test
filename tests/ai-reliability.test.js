@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../public/_worker.js';
 import { compactEvidence, compactInstagram } from '../src/utils/aiEvidence.js';
 
-const env = { NINE_ROUTER_API_KEY: 'test-only' };
+const env = { ENABLE_LEGACY_ROUTER: 'true', AI_PROVIDER: '9router', NINE_ROUTER_API_KEY: 'test-only' };
 const request = (extra = {}) => new Request('https://example.test/api/ai', {
   method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ model: 'primary', prompt: 'Return JSON', ...extra }),

@@ -1,8 +1,5 @@
 import { withDeadline } from './deadline.js';
-import { listBrowserProjects, saveBrowserProject, deleteBrowserProject } from './projectBrowserStore.js';
 const randomId = () => (crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
-const savedTime = (project) => Date.parse(project?.snapshot?._project?.savedAt || project?.updated_at || '') || 0;
-const newest = (browser, remote) => browser && (!remote || savedTime(browser) > savedTime(remote)) ? browser : remote;
 
 
 async function projectRequest(url, init = {}) {
@@ -38,15 +35,9 @@ async function sendProject(item) {
 }
 
 export async function listProjects() {
-  const localProjects = await listBrowserProjects();
-  try {
-    const { response: r, data } = await projectRequest('/api/projects', { headers: { accept: 'application/json' }, cache: 'no-store' });
-    if (!r.ok) throw new Error();
-    const remoteProjects = data.projects || [];
-    const merged = new Map();
-    [...localProjects, ...remoteProjects].forEach((project) => merged.set(project.id, newest(merged.get(project.id), project)));
-    return [...merged.values()].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-  } catch { return localProjects; }
+  const { response, data } = await projectRequest('/api/projects', { cache: 'no-store' });
+  if (!response.ok) throw new Error(data.error || 'بارگذاری پروژه‌ها ناموفق بود.');
+  return data.projects || [];
 }
 const saveQueues = new Map();
 export function saveProject(snapshot, target) {
@@ -79,22 +70,9 @@ async function saveProjectNow(snapshot, target) {
     },
   };
   const item = { id: snapshot.id || randomId(), name: target?.name || 'پروژه بدون نام', industry: target?.industry || '', snapshot: storedSnapshot, updated_at: new Date().toISOString() };
-  // Commit locally before awaiting the network; a tab refresh or disconnect
-  // must not replace a successful analysis with an older server draft.
-  let browserSaved = false; let browserError;
-  try { await saveBrowserProject(item); browserSaved = true; } catch (error) { browserError = error; }
-  try {
-    const { response: r, data } = await sendProject(item);
-    if (!r.ok) {
-      const error = data;
-      throw new Error(error?.error || `خطای ذخیره‌سازی (${r.status})`);
-    }
-    if (data.id !== item.id) throw new Error('پاسخ معتبر تأیید ذخیره از سرور دریافت نشد.');
-    return { ...item, persistence: 'remote' };
-  } catch (error) {
-    if (!browserSaved) throw new Error(`ذخیره این بخش در مرورگر و سرور ناموفق بود. مرورگر: ${browserError?.message}؛ سرور: ${error.message}`);
-    return { ...item, persistence: 'local', persistenceError: error.message || 'ذخیره‌سازی سمت سرور در دسترس نیست.' };
-  }
+  const { response, data } = await sendProject(item);
+  if (!response.ok || data.id !== item.id) throw new Error(data.error || 'ذخیره پروژه در MongoDB تأیید نشد.');
+  return { ...item, persistence: 'remote' };
 }
 
 export function createProjectTransfer(project) {
@@ -171,7 +149,7 @@ export function downloadInteroperableReport(report, target) {
 
 export async function importProjectTransfer(file) {
   if (!file) throw new Error('فایل انتقال انتخاب نشده است.');
-  if (file.size > 12 * 1024 * 1024) throw new Error('حجم فایل انتقال نباید بیشتر از ۱۲ مگابایت باشد.');
+  if (file.size > 256 * 1024 * 1024) throw new Error('حجم فایل انتقال نباید بیشتر از ۲۵۶ مگابایت باشد.');
   let payload;
   try { payload = JSON.parse(await file.text()); } catch { throw new Error('فایل JSON قابل خواندن نیست.'); }
   const project = payload?.format === 'market-research-project' ? payload.project : null;
@@ -185,26 +163,17 @@ export async function importProjectTransfer(file) {
     snapshot: project.snapshot,
     updated_at: new Date().toISOString(),
   };
-  try {
-    const response = await fetch('/api/projects', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(imported),
-    });
-    if (!response.ok) throw new Error();
-  } catch {
-    await saveBrowserProject(imported);
-  }
+  const { response, data } = await sendProject(imported);
+  if (!response.ok || data.id !== imported.id) throw new Error(data.error || 'ورود گزارش به MongoDB ناموفق بود.');
   return imported;
 }
 export async function loadProject(id) {
   return (await loadProjectRecord(id))?.snapshot || null;
 }
 export async function loadProjectRecord(id) {
-  const browser = (await listBrowserProjects()).find((x) => x.id === id);
-  try {
-    const { response: r, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}`, { headers: { accept: 'application/json' }, cache: 'no-store' });
-    if (r.ok) return newest(browser, data);
-  } catch {}
-  return browser || null;
+  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+  if (!response.ok) throw new Error(data.error || 'بارگذاری پروژه ناموفق بود.');
+  return data;
 }
 export async function loadOwnerProjectRecord(id, token) {
   const query = new URLSearchParams({ id, token });
@@ -222,6 +191,6 @@ export function getOwnerPanelUrl(projectId, token) {
   return url.toString();
 }
 export async function deleteProject(id) {
-  try { await projectRequest(`/api/projects?id=${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch {}
-  await deleteBrowserProject(id);
+  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!response.ok) throw new Error(data.error || 'حذف پروژه ناموفق بود.');
 }

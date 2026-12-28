@@ -17,6 +17,7 @@ function normalizeCrawl(items = []) {
     .slice(0, 12)
     .map((page) => ({ ...page, text: page.text.slice(0, 6000) }));
   return {
+    rawItems: items,
     pages,
     pagesCrawled: pages.length,
     text: pages.map((page) => `URL: ${page.url}\nTITLE: ${page.title}\n${page.text}`).join('\n\n').slice(0, 48000),
@@ -24,10 +25,10 @@ function normalizeCrawl(items = []) {
   };
 }
 
-export async function inspectWebsite(url) {
+export async function inspectWebsite(url, options = {}) {
   if (!url) return null;
   try {
-    const staticAudit = await fetch('/api/website', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) })
+    const staticAudit = await fetch('/api/website', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url, refresh: Boolean(options.refresh)}) })
       .then((response) => response.ok ? response.json() : null)
       .catch(() => null);
     const crawlItems = await runWebsiteCrawler({
@@ -38,14 +39,14 @@ export async function inspectWebsite(url) {
       saveMarkdown: true,
       saveHtml: false,
       saveScreenshots: false,
-    });
+    }, options);
     const crawl = normalizeCrawl(crawlItems);
     if (!staticAudit && !crawl.pagesCrawled) return null;
     return { ...(staticAudit || { url }), ...crawl, crawlStatus: 'collected' };
   } catch (error) {
     // The basic HTML audit remains useful when the optional crawler is unavailable.
     try {
-      const response = await fetch('/api/website', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) });
+      const response = await fetch('/api/website', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url, refresh: Boolean(options.refresh)}) });
       return response.ok ? { ...(await response.json()), crawlStatus: 'unavailable', crawlError: error.message } : null;
     } catch { return null; }
   }
