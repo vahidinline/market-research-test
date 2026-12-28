@@ -1,5 +1,6 @@
 import { hash, putBlob, getBlob } from './store.mjs';
 import { storageErrorResponse } from './storage-errors.mjs';
+import { allowedOrigin, configuredOrigins } from './origin.mjs';
 import { auth, requireUser } from './auth.mjs';
 import { providers, analyze, usageReport } from './providers.mjs';
 import { collect, reconcile, apifyConfiguration, collectionProblems } from './collection.mjs';
@@ -39,7 +40,7 @@ async function sendInvite(request, db) {
   const { getSnapshot, hash } = await import('./store.mjs');
   const snapshot = await getSnapshot(db, row.blob, row.format);
   const link = new URL(body.panelUrl);
-  const origin = process.env.PUBLIC_ORIGIN || new URL(request.url).origin;
+  const origin = configuredOrigins()[0] || new URL(request.url).origin;
   if (link.origin !== origin || link.searchParams.get('project') !== body.projectId ||
     hash(link.searchParams.get('token') || '') !== row.ownerTokenHash ||
     snapshot._project?.ownerEmail !== String(body.ownerEmail).toLowerCase()) throw fail(400, 'Invalid owner link');
@@ -80,7 +81,7 @@ export async function api(request, db) {
     const url = new URL(request.url);
     // Browser mutations must come from the same origin. CLI clients use session cookies explicitly.
     const origin = request.headers.get('origin');
-    if (!['GET','HEAD'].includes(request.method) && origin && origin !== (process.env.PUBLIC_ORIGIN || url.origin)) throw fail(403, 'Origin rejected.');
+    if (!['GET','HEAD'].includes(request.method) && origin && !allowedOrigin(origin, request.url)) throw fail(403, 'Origin rejected.');
     if (url.pathname === '/api/health') { await db.command({ ping: 1 }); return json({ ok: true }); }
     if (url.pathname.startsWith('/api/auth/')) return await auth(request, db);
     if (url.pathname === '/api/providers') return await providers(request, db);
