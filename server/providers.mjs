@@ -74,7 +74,7 @@ export async function analyze(request, db) {
   const p = await db.collection('providers').findOne({ _id: body.providerId });
   if (!p) throw fail(400, 'ارائه‌دهنده را در پنل انتخاب کنید.');
   if (typeof body.prompt !== 'string' || !body.prompt.trim() || Buffer.byteLength(body.prompt) > 56000) throw fail(413, 'Prompt exceeds input budget.');
-  const output = Math.min(p.maxOutputTokens, Math.max(1000, Number(body.maxOutputTokens) || p.maxOutputTokens));
+  const output = Math.min(32000, p.maxOutputTokens, Math.max(1000, Number(body.maxOutputTokens) || p.maxOutputTokens));
   const cacheKey = hash({ kind: 'ai-v1', provider: p._id, revision: p.updatedAt.toISOString(), prompt: body.prompt, output });
   const cache = db.collection('ai_cache');
   const hit = await cache.findOne({ _id: cacheKey, expiresAt: { $gt: new Date() } });

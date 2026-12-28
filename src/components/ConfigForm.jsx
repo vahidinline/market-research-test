@@ -477,7 +477,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                   <header className="project-item-head">
                     <button type="button" className="project-open" disabled={Boolean(openingProject)} onClick={() => openProject(p.id)}>
                       <span className="project-mark">{(p.name || 'پ').slice(0, 1)}</span>
-                      <span><b>{openingProject === p.id ? 'در حال بازیابی و ادامه…' : p.name}{p.snapshot?._draft ? ' · پیش‌نویس — ادامه' : ''}</b><small>{p.snapshot?._draft?.error ? `آخرین خطا: ${p.snapshot._draft.error}` : p.industry || 'بدون دسته‌بندی'} · {p.updated_at ? new Date(p.updated_at).toLocaleDateString('fa-IR') : 'تاریخ نامشخص'}</small></span>
+                      <span><b>{openingProject === p.id ? 'در حال بازیابی و ادامه…' : p.name}{p.snapshot?._draft ? ' · پیش‌نویس — ادامه' : ''}</b><small>{p.snapshot?._draft?.error ? 'تحلیل متوقف شده · قابل ادامه' : p.industry || 'بدون دسته‌بندی'} · {p.updated_at ? new Date(p.updated_at).toLocaleDateString('fa-IR') : 'تاریخ نامشخص'}</small></span>
                     </button>
                     {pendingDelete === p.id ? (
                       <div className="project-delete-confirm"><span>حذف شود؟</span><button type="button" onClick={() => removeSavedProject(p.id)}>بله، حذف</button><button type="button" onClick={() => setPendingDelete(null)}>انصراف</button></div>

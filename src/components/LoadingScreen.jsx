@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Loader2, CheckCircle2, Circle } from 'lucide-react';
+import { pauseMessage, progressMessage } from '../utils/reportStatus.js';
+import { PauseCircle, Loader2, CheckCircle2, Circle } from 'lucide-react';
 import { useLanguage } from '../i18n.jsx';
 
 const STEPS = [
@@ -17,7 +18,7 @@ export default function LoadingScreen({
   currentStep,
   message,
   error,
-  onUseMockData, onBack, onResume, language = 'fa',
+  saved, onBack, onResume, language = 'fa',
 }) {
   const { t } = useLanguage();
   const [animatedStep, setAnimatedStep] = useState(0);
@@ -50,33 +51,34 @@ export default function LoadingScreen({
           </div>
         )}
 
-        {/* Error state */}
         {error ? (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 text-center">
-            <div className="text-red-400 text-5xl mb-4">⚠️</div>
-            <h2 className="text-white text-xl font-bold mb-2">{t.loading.error}</h2>
-            <p className="text-red-300 text-sm mb-6 leading-relaxed">{error}</p>
-            {onResume && <button type="button" onClick={onResume} className="w-full mb-3 bg-blue-600 text-white rounded-lg px-4 py-3">ادامه از آخرین بخش ذخیره‌شده</button>}
-            <button type="button" onClick={onBack} className="text-white border border-slate-500 rounded-lg px-4 py-2">بازگشت به آرشیو پیش‌نویس‌ها</button>
-            {/* <div className="space-y-3">
-              <button
-                onClick={onUseMockData}
-                className="w-full py-3 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-medium rounded-xl transition-colors">
-                استفاده از داده ساختگی (دمو)
-              </button>
-            </div> */}
-          </div>
+          <section role="status" className="rounded-2xl border border-slate-600 bg-slate-800 p-6 text-center shadow-xl">
+            <PauseCircle size={36} className="mx-auto mb-4 text-sky-300" />
+            <h2 className="text-xl font-bold text-white">{language === 'fa' ? 'تحلیل فعلاً متوقف شده' : 'Analysis paused'}</h2>
+            <p className="my-4 text-sm leading-7 text-slate-200">{pauseMessage(error, language !== 'fa')}</p>
+            <p className="mb-5 text-sm text-sky-200">{saved
+              ? (language === 'fa' ? 'پیشرفت شما ذخیره شده است. می‌توانید بعداً از آرشیو ادامه دهید.' : 'Progress saved. Resume later from the archive.')
+              : (language === 'fa' ? 'ذخیره آخرین تغییرات تأیید نشده است. این صفحه را باز نگه دارید.' : 'Save not confirmed. Keep this page open.')}</p>
+            {onResume && <button type="button" onClick={onResume} className="w-full rounded-lg bg-blue-600 px-4 py-3 text-white hover:bg-blue-500">{language === 'fa' ? 'ادامه تحلیل' : 'Resume analysis'}</button>}
+            {saved && <button type="button" onClick={onBack} className="mt-3 px-4 py-2 text-slate-200">{language === 'fa' ? 'بازگشت به آرشیو' : 'Back to archive'}</button>}
+            <details className="mt-4 text-start text-xs leading-6 text-slate-300">
+              <summary className="cursor-pointer">{language === 'fa' ? 'جزئیات فنی' : 'Technical details'}</summary>
+              <p dir="auto" className="break-words">{error}</p>
+            </details>
+          </section>
         ) : (
           <>
             <h2 className="text-white text-2xl font-bold text-center mb-2">
               {t.loading.title}
             </h2>
             <p className="text-slate-400 text-center text-sm mb-8">
-              {message ||
+              {progressMessage(message) ||
                 t.loading.wait}
             </p>
 
-            {/* Steps */}
+            <p className="text-center text-sm leading-6 text-slate-300 mb-5">{language === 'fa'
+              ? 'می‌توانید در تب دیگری کار کنید. برای ادامه خودکار، این تب را باز نگه دارید. اگر آن را بستید، پروژه را از آرشیو باز کنید تا از آخرین مرحله ذخیره‌شده ادامه دهید.'
+              : 'Keep this tab open while working elsewhere. If you close it, reopen the project from the archive to resume from the last saved step.'}</p>
             <div className="space-y-4">
               {STEPS.map((step, index) => {
                 const isDone = index < animatedStep;

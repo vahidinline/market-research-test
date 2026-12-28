@@ -54,6 +54,7 @@ export default function App() {
 
   const [appState, setAppState] = useState(STATE.FORM);
   const [loadingStep, setLoadingStep] = useState(0);
+  const [pauseSaved, setPauseSaved] = useState(false);
   const [loadingError, setLoadingError] = useState(null);
   const [loadingMessage, setLoadingMessage] = useState('آماده‌سازی درخواست...');
   const [reportData, setReportData] = useState(null);
@@ -70,9 +71,9 @@ export default function App() {
   const [loadedDraft, setLoadedDraft] = useState(null);
   useEffect(() => {
     const onRetry = (event) => setLoadingMessage(event.detail.reason === 'quota'
-      ? 'در انتظار ظرفیت سرویس تحلیل هستیم؛ ادامه به‌صورت خودکار انجام می‌شود. پیشرفت شما ذخیره شده است.'
+      ? 'کمی مکث برای آزاد شدن ظرفیت مدل. حدود ' + Math.ceil(event.detail.delayMs / 1000).toLocaleString('fa-IR') + ' ثانیه دیگر خودکار تلاش می‌کنیم. صفحه را باز نگه دارید.'
       : 'در حال برقراری دوباره ارتباط با سرویس تحلیل؛ ادامه به‌صورت خودکار انجام می‌شود.');
-    const onRetryStart = () => setLoadingMessage('در حال ادامه تحلیل؛ بخش‌های تکمیل‌شده ذخیره شده‌اند.');
+    const onRetryStart = () => setLoadingMessage('در حال ادامه تحلیل…');
     window.addEventListener('ai-retry', onRetry);
     window.addEventListener('ai-retry-start', onRetryStart);
     return () => { window.removeEventListener('ai-retry', onRetry); window.removeEventListener('ai-retry-start', onRetryStart); };
@@ -120,9 +121,15 @@ export default function App() {
     return activeDraft.current.id;
   };
   const recordDraftError = async (error) => {
-    if (!activeDraft.current) return;
-    activeDraft.current.data.error = error.message;
-    try { await persistDraft(); } catch { /* Keep original processing error visible. */ }
+    const reason = error.message || 'تحلیل کامل نشد.';
+    let saved = false;
+    if (activeDraft.current) {
+      activeDraft.current.data.error = reason;
+      setLoadingMessage('در حال ذخیره پیشرفت تحلیل…');
+      try { saved = (await persistDraft())?.persistence === 'remote'; } catch { /* Show the unconfirmed save state. */ }
+    }
+    setPauseSaved(saved);
+    setLoadingError(reason);
   };
 
   const runWithMockData = (target) => {
@@ -276,7 +283,6 @@ export default function App() {
       setAppState(STATE.CPM_APPROVAL);
     } catch (err) {
       console.error(err);
-      setLoadingError(err.message || 'خطای ناشناخته رخ داد.');
       await recordDraftError(err);
     }
   };
@@ -318,7 +324,6 @@ export default function App() {
       setAppState(STATE.REPORT);
     } catch (err) {
       console.error(err);
-      setLoadingError(err.message || 'خطای ناشناخته رخ داد.');
       await recordDraftError(err);
     }
   };
@@ -484,7 +489,7 @@ export default function App() {
     },
   };
   const app = appState === STATE.LOADING ? (
-    <LoadingScreen currentStep={loadingStep} message={loadingMessage} error={loadingError} onUseMockData={handleUseMockFallback} onResume={activeDraft.current ? () => handleSubmit({ ...activeDraft.current.data.form, _resumeSnapshot: { id: activeDraft.current.id, _project: activeDraft.current.projectMeta, _draft: activeDraft.current.data } }) : null} onBack={handleReset} language={language} />
+    <LoadingScreen saved={pauseSaved} currentStep={loadingStep} message={loadingMessage} error={loadingError} onUseMockData={handleUseMockFallback} onResume={activeDraft.current ? () => handleSubmit({ ...activeDraft.current.data.form, _resumeSnapshot: { id: activeDraft.current.id, _project: activeDraft.current.projectMeta, _draft: activeDraft.current.data } }) : null} onBack={handleReset} language={language} />
   ) : appState === STATE.CPM_APPROVAL && pendingResearch ? (
     <CpmApproval versions={activeDraft.current?.data.indicatorVersions || []} model={activeDraft.current?.data.approvedModel || pendingResearch.preliminary.cpmModel} target={pendingResearch.target} onApprove={handleApproveCpm} onSaveDraft={async (model) => {
       await checkpoint('methodology').saveIndicators(model, 'edited');
@@ -504,5 +509,5 @@ export default function App() {
     const checked = enforceReportIntegrity(snapshot, { target, competitors: (snapshot.competitorAnalysis || []).map((item) => ({ name: item.name, instagramHandle: item.instagramHandle, website: snapshot._integrity?.businessSources?.find((source) => source.name === item.name)?.website ?? item.website })) });
     return <div dir={dir}><ResearchDashboard activeTab={route.tab} onTabChange={(tab) => navigateReport(ownerPanel.project.id, tab)} data={checked} target={target} isMock={false} onReset={() => window.location.assign(window.location.pathname)} presentationAi={null} onRefreshTopics={null} readOnly /></div>;
   }
-  return <div dir={dir}><AuthGate onAuthenticated={setAuthReady}>{draftNotice && <div role="status" style={{ background: "#172033", color: "white", padding: 12 }}>{draftNotice}</div>}{routeLoad.loading || (route.projectId && !route.owner && appState === STATE.FORM && !loadedDraft && !routeLoad.error) ? <div role="status" className="auth-page">در حال بارگذاری گزارش…</div> : routeLoad.error ? <div className="auth-page"><div className="auth-card"><p role="alert">{routeLoad.error}</p><button onClick={() => setRouteRetry(value => value + 1)}>تلاش دوباره</button><button onClick={handleReset}>بازگشت به پروژه‌ها</button></div></div> : app}<AiLogs /></AuthGate></div>;
+  return <div dir={dir}><AuthGate onAuthenticated={setAuthReady}>{draftNotice && !loadingError && <div role="status" style={{ background: "#172033", color: "white", padding: 12 }}>{draftNotice}</div>}{routeLoad.loading || (route.projectId && !route.owner && appState === STATE.FORM && !loadedDraft && !routeLoad.error) ? <div role="status" className="auth-page">در حال بارگذاری گزارش…</div> : routeLoad.error ? <div className="auth-page"><div className="auth-card"><p role="alert">{routeLoad.error}</p><button onClick={() => setRouteRetry(value => value + 1)}>تلاش دوباره</button><button onClick={handleReset}>بازگشت به پروژه‌ها</button></div></div> : app}<AiLogs /></AuthGate></div>;
 }
