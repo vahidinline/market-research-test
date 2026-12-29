@@ -22,7 +22,10 @@ export async function bootstrap(db) {
   if (await db.collection('users').findOne({ email }, { projection: { _id: 1 } })) return;
   await db.collection('users').updateOne({ email }, { $setOnInsert: { _id: randomUUID(), email, passwordHash: passwordHash(password), role: 'root', createdAt: new Date() } }, { upsert: true });
 }
+// Only in-process worker requests can carry this identity.
+export const workerUsers = new WeakMap();
 export async function currentUser(request, db) {
+  if (workerUsers.has(request)) return db.collection('users').findOne({_id:workerUsers.get(request),disabled:{$ne:true},role:'root'});
   const raw = request.headers.get('cookie')?.split(';').map(x => x.trim()).find(x => x.startsWith('mr_session='))?.slice(11);
   if (!raw) return null;
   const session = await db.collection('sessions').findOne({ _id: hash(raw), expiresAt: { $gt: new Date() } });

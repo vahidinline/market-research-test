@@ -1,18 +1,19 @@
-import { createStageRunner, boundedBatches, promptBudget } from './analysisStages.js';
+import { createStageRunner, boundedBatches, mapConcurrent, promptBudget } from './analysisStages.js';
 import { RESEARCH_RULES } from './researchPolicy.js';
 import { validateStructure, mergeStructures, placementContext, validatePlacement } from './industryAnalysis.js';
 import { compactEvidence } from './aiEvidence.js';
-import { runApifyActor, normalizeInstagramHandle } from './apify';
-import { analyzeWithAI } from './ai';
-import { loadIndustryResearchCache, saveIndustryResearchCache } from './researchCache';
-import { inspectWebsite } from './website';
+import { runApifyActor, normalizeInstagramHandle } from './apify.js';
+import { analyzeWithAI } from './ai.js';
+import { loadIndustryResearchCache, saveIndustryResearchCache } from './researchCache.js';
+import { inspectWebsite } from './website.js';
+import { isGlobalLocation, isWithinGeographicScope, marketCountry, marketLabel, marketRules } from './marketScope.js';
 
 const clean = (value) => String(value || '').trim();
-const PIPELINE_VERSION = 'v13-web-instagram-evidence';
-const INSTAGRAM_COLLECTION_VERSION = 'v4-target-profile-required';
+const PIPELINE_VERSION = 'v14-market-scope';
+const INSTAGRAM_COLLECTION_VERSION = 'v5-local-account-terms';
 
 export async function discoverIndustry({ apiToken, target, aiConfig = {}, provider = 'gemini', onProgress = () => {}, forceRefresh = false, reviewBriefing = '' }) {
-  const { cacheKey, result } = await loadRawIndustryData({ apiToken, target, onProgress, forceRefresh });
+  const { cacheKey, result } = await loadRawIndustryData({ apiToken, target, provider, aiConfig, onProgress, forceRefresh });
   result.approvedBriefing = clean(reviewBriefing);
   // Invalidate only the analyses that depend on a changed premise.
   // Re-submitting the same approved briefing must resume saved stages.
@@ -54,7 +55,7 @@ export async function prepareIndustryReview({ apiToken, target, aiConfig = {}, p
   // Category discovery must never inherit a previously suggested category or
   // infer the target from noisy competitor candidates.
   const discoveryTarget = { ...target, category: '' };
-  const { cacheKey, result } = await loadRawIndustryData({ apiToken, target: discoveryTarget, onProgress, forceRefresh });
+  const { cacheKey, result } = await loadRawIndustryData({ apiToken, target: discoveryTarget, provider, aiConfig, onProgress, forceRefresh });
   const targetProfile = findTargetInstagramProfile(result.rawCache?.instagram || [], target);
   onProgress('استخراج دسته فعالیت فقط از شواهد کسب‌وکار هدف...');
   const run = industryRunner({ cacheKey, result, provider, aiConfig, onProgress });
@@ -72,20 +73,42 @@ export async function prepareIndustryReview({ apiToken, target, aiConfig = {}, p
   return { briefing, category, categoryConfidence, categoryEvidence, totalBusinesses: result.businesses.length };
 }
 
-async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, forceRefresh = false }) {
+// Outside Iran, businesses are listed in the local language, so literal Persian
+// queries mostly return unrelated places. Ask once for the terms people use there.
+async function localSearchQueries({ target, provider, aiConfig, onProgress }) {
+  onProgress('ساخت عبارت‌های جست‌وجو به زبان بازار هدف...');
+  const response = await analyzeWithAI(provider, aiConfig, `${marketRules(target)}\nبرای پیدا کردن رقیب مستقیم در Google Maps همین بازار، ۴ تا ۸ عبارت کوتاه بساز. بیشتر عبارت‌ها به زبان رایج همان کشور باشند و در صورت لزوم زبان مخاطب را هم بیاورند. در هر عبارت نام یک شهر از همان بازار را بیاور؛ شهرهایی را انتخاب کن که این مخاطب در آن‌ها بیشتر است، مانند «Persian speaking life coach Los Angeles». اگر محدوده یک شهر یا ایالت مشخص است، از همان بیرون نرو. نوع خدمت هدف را حفظ کن و نام برند هدف را نیاور. برای جست‌وجوی صفحه‌های Instagram هم ۴ عبارت جدا بساز. این جست‌وجو فقط نام و عنوان صفحه را می‌بیند؛ پس هر عبارت ۲ تا ۴ واژه و شبیه نام صفحه یک رقیب باشد، نه توضیح صنعت. دو عبارت به زبان مخاطب و دو عبارت با حروف لاتین بنویس، مانند «لایف کوچ ایرانی» و «Persian life coach». داده: ${JSON.stringify({ industry: target.industry, category: target.category || '', location: target.location, audienceLanguage: target.audienceLanguage })}\nفقط JSON معتبر: {"queries":["..."],"instagramQueries":["..."]}`);
+  const list = (items, limit) => [...new Set((Array.isArray(items) ? items : []).map(clean).filter(item => item && item.length <= 80))].slice(0, limit);
+  const queries = list(response?.queries, 8);
+  if (!queries.length) throw new Error('عبارت جست‌وجوی معتبری ساخته نشد.');
+  return { queries, instagram: list(response?.instagramQueries, 4) };
+}
+
+async function loadRawIndustryData({ apiToken, target, provider, aiConfig, onProgress = () => {}, forceRefresh = false }) {
   const cacheKey = industryCacheKey(target);
   const cached = await loadIndustryResearchCache(cacheKey);
   const query = `${target.industry} ${target.audienceLanguage && target.audienceLanguage !== 'any' ? audienceLanguageLabel(target.audienceLanguage) : ''} ${target.location || ''}`.trim();
   const collectionPlan = marketCollectionPlan(target);
-  const scopedQueries = collectionPlan.queries;
+  const country = marketCountry(target);
+  const abroad = Boolean(country && country !== 'ir');
+  let localQueries = null;
+  // Discovery still works with the literal queries if this helper fails.
+  const loadLocalQueries = async () => {
+    if (!abroad || localQueries) return;
+    try { localQueries = await localSearchQueries({ target, provider, aiConfig, onProgress }); }
+    catch (error) { onProgress(`جست‌وجو با عبارت‌های اصلی ادامه یافت: ${error.message}`); }
+  };
   // Do not let a historical empty response permanently lock this research.
   let maps = forceRefresh || (Array.isArray(cached?.maps) && cached.maps.length === 0) ? null : cached?.maps;
   if (!Array.isArray(maps)) {
     onProgress('پیدا کردن کسب‌وکارهای این صنعت در Google Maps...');
+    await loadLocalQueries();
     maps = await runApifyActor(apiToken, 'compass~google-maps-extractor', {
-      searchStringsArray: scopedQueries,
-      maxCrawledPlacesPerSearch: 40,
-      language: target.audienceLanguage === 'en' || isGlobalLocation(target.location) ? 'en' : 'fa',
+      searchStringsArray: localQueries?.queries || collectionPlan.queries,
+      maxCrawledPlacesPerSearch: abroad ? 20 : 40,
+      // Do not pass countryCode: the Actor then scans the whole country area by
+      // area for rare terms. The city is in the query and results are filtered.
+      language: target.audienceLanguage === 'en' || isGlobalLocation(target.location) || abroad ? 'en' : 'fa',
     }, { refresh: forceRefresh });
     await saveIndustryResearchCache(cacheKey, { ...(cached || {}), maps, instagram: cached?.instagram || [], modelSearches: cached?.modelSearches || {} });
   } else onProgress('داده خام Google Maps از کش قابل ادامه بارگذاری شد...');
@@ -106,13 +129,16 @@ async function loadRawIndustryData({ apiToken, target, onProgress = () => {}, fo
     && (!target.instagramHandle || cached.targetInstagramStatus === 'succeeded');
   if (collectionPlan.collectInstagram && !hasUsableInstagramCache) {
     try {
+      await loadLocalQueries();
       const businessQueries = [...maps]
         .map((item) => clean(item.title || item.name || item.businessName || item.placeName))
         .filter(Boolean)
         .filter((name, index, names) => names.indexOf(name) === index)
-        .slice(0, 30);
+        // Each term takes the Actor minutes. Abroad most Maps results do not serve
+        // the audience's language, so looking all of them up is wasted time.
+        .slice(0, abroad ? 6 : 30);
       // The Actor accepts comma-separated terms without punctuation inside a term.
-      const instagramQueries = [query, ...businessQueries]
+      const instagramQueries = [...(localQueries?.instagram.length ? localQueries.instagram : [query]), ...businessQueries]
         .map(term => String(term).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim())
         .filter(Boolean)
         .join(',');
@@ -183,13 +209,16 @@ async function runSourceEvidenceStage({ cacheKey, result, onProgress, forceRefre
   if (!pending.length) return existing;
   onProgress(`بررسی عمیق صفحات رسمی وب‌سایت کسب‌وکارها (${pending.length} مورد)...`);
   const next = { ...existing };
-  for (const business of pending) {
+  // Saves are chained so that a slower write cannot overwrite a newer one.
+  let saving = Promise.resolve();
+  await mapConcurrent(pending, 3, async (business) => {
     const id = business.canonicalId || businessKey(business);
     try { next[id] = await inspectWebsite(business.website, { refresh: forceRefresh }); }
     catch { next[id] = null; }
-    result.pipeline = { ...(result.pipeline || {}), sourceEvidenceByBusiness: next };
-    await persistPipeline(cacheKey, result);
-  }
+    result.pipeline = { ...(result.pipeline || {}), sourceEvidenceByBusiness: { ...next } };
+    saving = saving.then(() => persistPipeline(cacheKey, result));
+    await saving;
+  });
   return next;
 }
 
@@ -269,7 +298,7 @@ ${placementPrompt(target, context.structure, context.evidence, targetSourceEvide
 }
 
 function applyPipelineResult(result, target, structure = {}, placement = {}, evidence = {}) {
-  result.intro = structure.industryOverview || `نمای کلی صنعت ${target.industry} بر اساس داده‌های عمومی ایران.`;
+  result.intro = structure.industryOverview || `نمای کلی صنعت ${target.industry} بر اساس داده‌های عمومی «${marketLabel(target)}».`;
   result.industryDefinition = structure.industryDefinition || '';
   result.subindustries = Array.isArray(structure.subindustries) ? structure.subindustries : [];
   result.targetPlacement = placement.targetPlacement || null;
@@ -351,40 +380,19 @@ function targetFocusedReviewPrompt(target, category, profile) {
     audienceLanguage: target.audienceLanguage || '',
     marketResearchMode: researchModeLabel(target.marketResearchMode),
   };
-  return `تو پیش‌تحلیل کسب‌وکار هدف را پیش از جست‌وجوی رقیب می‌نویسی. فقط از شواهد خود هدف در داده زیر استفاده کن. هنوز هیچ نتیجه Google Maps یا کسب‌وکار دیگری تأیید نشده است؛ درباره ساختار بازار، رقبا یا صنعت دیگری ادعای قطعی نساز. در ۲ پاراگراف فارسی توضیح بده: ۱) دسته پیشنهادی و دلیل آن، ۲) ابهام‌های باقی‌مانده و دامنه‌ای که پس از تأیید برای یافتن رقیب مستقیم جست‌وجو می‌شود. اگر شواهد کم است صریح بگو. خروجی فقط JSON معتبر با ساختار {"briefing":"..."}. داده هدف: ${JSON.stringify(evidence)}`;
+  return `${marketRules(target)} تو پیش‌تحلیل کسب‌وکار هدف را پیش از جست‌وجوی رقیب می‌نویسی. فقط از شواهد خود هدف در داده زیر استفاده کن. هنوز هیچ نتیجه Google Maps یا کسب‌وکار دیگری تأیید نشده است؛ درباره ساختار بازار، رقبا یا صنعت دیگری ادعای قطعی نساز. در ۲ پاراگراف فارسی توضیح بده: ۱) دسته پیشنهادی و دلیل آن، ۲) ابهام‌های باقی‌مانده و دامنه‌ای که پس از تأیید برای یافتن رقیب مستقیم جست‌وجو می‌شود. اگر شواهد کم است صریح بگو. خروجی فقط JSON معتبر با ساختار {"briefing":"..."}. داده هدف: ${JSON.stringify(evidence)}`;
 }
 
 function evidencePrompt(target, rows) { return `تو استخراج‌کننده شواهد بازار هستی. برای هر کسب‌وکار فقط ویژگی‌هایی را ثبت کن که از داده موجود قابل مشاهده است؛ حدس نزن و مدل کسب‌وکار جدید نساز. وجود آدرس/لیست Google Maps به‌تنهایی شواهد فروش حضوری است؛ وجود سایت/لینک سفارش/محصول به‌تنهایی شواهد فروش آنلاین است. اگر هر دو شواهد وجود داشتند، هر دو را true کن و evidence جداگانه بده. صنعت: ${target.industry}. محدوده: ${target.location || 'بین‌المللی'}. خروجی فقط JSON معتبر با ساختار {"items":[{"businessId":"...","signals":{"manufacturer":false,"onlineRetail":false,"physicalRetail":false,"omnichannelRetail":false,"wholesaleB2B":false,"marketplaceSeller":false,"personalBrand":false,"organicBrand":false,"processedBrand":false,"subscriptionOrGifting":false,"customOrder":false},"evidence":[{"signal":"...","text":"...","source":"website|instagram|maps"}],"evidenceStatus":"observed|weak|not_found"}]}. omnichannelRetail فقط وقتی true است که onlineRetail و physicalRetail هر دو true باشند. داده‌ها: ${JSON.stringify(rows)}`; }
 
-function structurePrompt(target, businesses, reviewBriefing = '') { return `تو تحلیلگر ساختار بازار ایران هستی. دامنهٔ این پژوهش «${researchModeLabel(target.marketResearchMode)}» است؛ فقط مدل‌ها، بازیگران و شواهد سازگار با همین دامنه را تحلیل کن. ابتدا طبقه‌بندی استاندارد مدل‌های کسب‌وکار متناسب با همین صنعت را استخراج کن؛ مدل‌ها باید اصطلاحات رایج و قابل‌تعریف صنعت باشند، نه نام‌گذاری ابداعی و نه صرفاً کانال فروش. برای هر مدل، «مبنای استاندارد» را به‌صورت کوتاه مشخص کن: نقش در زنجیره ارزش، الگوی درآمد، یا قرارداد رایج صنعت. سپس فقط بر اساس شواهد واقعی، زیرشاخه‌ها و مدل‌های مشاهده‌شده را طبقه‌بندی کن. هر مدل باید دست‌کم یک businessId و شاهد متناظر داشته باشد؛ مدل بدون نمونه یا شاهد را حذف کن. پیش‌تحلیل تأییدشده/اصلاح‌شدهٔ کاربر یک الزام عملیاتی برای جهت تحلیل است: نکات، اصلاحات و محدودیت‌های آن را اعمال کن. فقط اگر با شواهد خام تعارض روشن دارد، تعارض را در industryOverview شفاف کن؛ آن را نادیده نگیر. از دسته‌های عمومی Google Maps مثل مغازه یا فروشگاه به‌عنوان زیرشاخه صنعت استفاده نکن. صنعت: ${target.industry}. کسب‌وکار هدف: ${target.name}. پیش‌تحلیل تأییدشده: ${reviewBriefing || 'ندارد'}. خروجی فقط JSON معتبر با این ساختار: {"industryOverview":"حداقل دو پاراگراف","industryDefinition":"...","businessModels":[{"name":"...","standardBasis":"نقش در زنجیره ارزش|الگوی درآمد|قرارداد رایج صنعت","definition":"...","businessIds":["..."],"evidenceSignals":["..."]}],"subindustries":[{"name":"...","description":"...","businessIds":["..."]}],"classifications":[{"businessId":"...","relevant":true,"subindustry":"...","businessModel":"نام دقیق یکی از businessModels","evidenceSignals":["..."]}]}. در classifications همه businessIdهای مرتبط را بیاور و نام businessModel باید دقیقاً با یکی از مدل‌های businessModels برابر باشد. شواهد: ${JSON.stringify(businesses)}`; }
+function structurePrompt(target, businesses, reviewBriefing = '') { return `تو تحلیلگر ساختار بازار هستی. ${marketRules(target)} دامنهٔ این پژوهش «${researchModeLabel(target.marketResearchMode)}» است؛ فقط مدل‌ها، بازیگران و شواهد سازگار با همین دامنه را تحلیل کن. ابتدا طبقه‌بندی استاندارد مدل‌های کسب‌وکار متناسب با همین صنعت را استخراج کن؛ مدل‌ها باید اصطلاحات رایج و قابل‌تعریف صنعت باشند، نه نام‌گذاری ابداعی و نه صرفاً کانال فروش. برای هر مدل، «مبنای استاندارد» را به‌صورت کوتاه مشخص کن: نقش در زنجیره ارزش، الگوی درآمد، یا قرارداد رایج صنعت. سپس فقط بر اساس شواهد واقعی، زیرشاخه‌ها و مدل‌های مشاهده‌شده را طبقه‌بندی کن. هر مدل باید دست‌کم یک businessId و شاهد متناظر داشته باشد؛ مدل بدون نمونه یا شاهد را حذف کن. پیش‌تحلیل تأییدشده/اصلاح‌شدهٔ کاربر یک الزام عملیاتی برای جهت تحلیل است: نکات، اصلاحات و محدودیت‌های آن را اعمال کن. فقط اگر با شواهد خام تعارض روشن دارد، تعارض را در industryOverview شفاف کن؛ آن را نادیده نگیر. از دسته‌های عمومی Google Maps مثل مغازه یا فروشگاه به‌عنوان زیرشاخه صنعت استفاده نکن. صنعت: ${target.industry}. کسب‌وکار هدف: ${target.name}. پیش‌تحلیل تأییدشده: ${reviewBriefing || 'ندارد'}. خروجی فقط JSON معتبر با این ساختار: {"industryOverview":"حداقل دو پاراگراف","industryDefinition":"...","businessModels":[{"name":"...","standardBasis":"نقش در زنجیره ارزش|الگوی درآمد|قرارداد رایج صنعت","definition":"...","businessIds":["..."],"evidenceSignals":["..."]}],"subindustries":[{"name":"...","description":"...","businessIds":["..."]}],"classifications":[{"businessId":"...","relevant":true,"subindustry":"...","businessModel":"نام دقیق یکی از businessModels","evidenceSignals":["..."]}]}. در classifications همه businessIdهای مرتبط را بیاور و نام businessModel باید دقیقاً با یکی از مدل‌های businessModels برابر باشد. شواهد: ${JSON.stringify(businesses)}`; }
 
-function placementPrompt(target, structure, evidence, targetSourceEvidence, reviewBriefing = '') { return `تو استراتژیست بازار ایران هستی. بر اساس ساختار اثبات‌شده و شواهد، جایگاه و مدل کسب‌وکار هدف را تعیین کن. فقط از مدل‌های استاندارد موجود در structure استفاده کن و مدل جدید نساز. مدل‌های زیرشاخه باید حداقل یک نمونهٔ واقعی داشته باشند. پیش‌تحلیل تأییدشدهٔ کاربر را الزام عملیاتی بدان و همهٔ جزئیات آن را در تصمیم‌گیری اعمال کن؛ در صورت تعارض روشن با شواهد، confidence را کاهش بده و دلیل را بنویس. خروجی فقط JSON معتبر: {"targetPlacement":{"subindustry":"...","businessModel":"نام دقیق یکی از مدل‌های structure","confidence":"high|medium|low","reason":"..."},"targetSubindustryBrief":{"name":"...","overview":"دو تا سه پاراگراف عمیق که به اصلاحات کاربر هم پاسخ دهد","businessModels":[{"name":"نام دقیق یکی از مدل‌های structure","description":"...","revenueModel":"...","caseBusinessIds":["..."],"evidenceStatus":"observed"}],"opportunities":["..."],"threats":["..."],"successFactors":["..."]}}. کسب‌وکار هدف: ${JSON.stringify({ name: target.name, industry: target.industry, website: target.website, instagram: target.instagramHandle, location: target.location })}. پیش‌تحلیل تأییدشده: ${reviewBriefing || 'ندارد'}. شواهد سایت هدف: ${JSON.stringify(compactEvidence(targetSourceEvidence || {}, 4000))}. ساختار: ${JSON.stringify(structure)}. شواهد بازار: ${JSON.stringify(evidence)}`; }
-
-async function collectTargetModelExamples({ apiToken, target, result, provider, aiConfig, onProgress, cacheKey }) {
-  const models = result.businessModels || [];
-  if (!models.length || !apiToken) return;
-  onProgress('جمع‌آوری نمونه‌های واقعی مدل‌های بخش هدف از Google و Instagram...');
-  const queries = models.flatMap((model) => [`${target.industry} ${result.targetPlacement?.subindustry || ''} ${model.name}`.trim(), `${model.name} ${target.industry} ایران`]);
-  const modelSearchKey = models.map((model) => model.name).join('|');
-  const cached = result.rawCache?.modelSearches?.[modelSearchKey];
-  let maps = cached;
-  if (!Array.isArray(maps)) {
-    maps = await runApifyActor(apiToken, 'compass~google-maps-extractor', { searchStringsArray: queries.slice(0, 16), maxCrawledPlacesPerSearch: 20, language: 'fa' });
-    const nextModelSearches = { ...(result.rawCache?.modelSearches || {}), [modelSearchKey]: maps };
-    result.rawCache = { ...(result.rawCache || {}), modelSearches: nextModelSearches };
-    await saveIndustryResearchCache(cacheKey, result.rawCache);
-  } else onProgress('داده خام نمونه‌های مدل‌های کسب‌وکار از کش بارگذاری شد...');
-  const candidates = [...new Map(maps.map(normalizeBusiness).filter((item) => item.name).map((item) => [`${item.name}|${item.website}`.toLowerCase(), item])).values()];
-  if (!candidates.length) return;
-  const classification = await analyzeWithAI(provider, aiConfig, `صنعت: ${target.industry}\nبخش هدف: ${result.targetPlacement?.subindustry || ''}\nمدل‌های هدف: ${JSON.stringify(models.map((model) => model.name))}\nکسب‌وکارها: ${JSON.stringify(candidates.map((item, index) => ({ index, name: item.name, category: item.category, website: item.website })))}\nفقط JSON معتبر با ساختار {"items":[{"index":0,"relevant":true,"businessModel":"...","evidence":"..."}]} برگردان. فقط اگر شواهد کافی برای تعلق به بخش هدف و مدل وجود دارد relevant=true بگذار.`);
-  const items = Array.isArray(classification?.items) ? classification.items : [];
-  const accepted = items.filter((item) => (item.relevant === true || String(item.relevant).toLowerCase() === 'true') && candidates[Number(item.index)]);
-  result.businessModels = models.map((model) => { const examples = accepted.filter((item) => item.businessModel === model.name).map((item) => ({ ...candidates[Number(item.index)], businessModel: model.name, evidence: item.evidence || '', confidence: 'medium' })).slice(0, 10); return { ...model, examples, exampleCount: examples.length, minimumExamples: 10, evidenceStatus: examples.length >= 10 ? 'complete' : 'partial' }; });
-  if (result.targetSubindustryBrief) result.targetSubindustryBrief.businessModels = result.businessModels;
-}
+function placementPrompt(target, structure, evidence, targetSourceEvidence, reviewBriefing = '') { return `تو استراتژیست بازار هستی. ${marketRules(target)} بر اساس ساختار اثبات‌شده و شواهد، جایگاه و مدل کسب‌وکار هدف را تعیین کن. فقط از مدل‌های استاندارد موجود در structure استفاده کن و مدل جدید نساز. مدل‌های زیرشاخه باید حداقل یک نمونهٔ واقعی داشته باشند. پیش‌تحلیل تأییدشدهٔ کاربر را الزام عملیاتی بدان و همهٔ جزئیات آن را در تصمیم‌گیری اعمال کن؛ در صورت تعارض روشن با شواهد، confidence را کاهش بده و دلیل را بنویس. خروجی فقط JSON معتبر: {"targetPlacement":{"subindustry":"...","businessModel":"نام دقیق یکی از مدل‌های structure","confidence":"high|medium|low","reason":"..."},"targetSubindustryBrief":{"name":"...","overview":"دو تا سه پاراگراف عمیق که به اصلاحات کاربر هم پاسخ دهد","businessModels":[{"name":"نام دقیق یکی از مدل‌های structure","description":"...","revenueModel":"...","caseBusinessIds":["..."],"evidenceStatus":"observed"}],"opportunities":["..."],"threats":["..."],"successFactors":["..."]}}. کسب‌وکار هدف: ${JSON.stringify({ name: target.name, industry: target.industry, website: target.website, instagram: target.instagramHandle, location: target.location })}. پیش‌تحلیل تأییدشده: ${reviewBriefing || 'ندارد'}. شواهد سایت هدف: ${JSON.stringify(compactEvidence(targetSourceEvidence || {}, 4000))}. ساختار: ${JSON.stringify(structure)}. شواهد بازار: ${JSON.stringify(evidence)}`; }
 
 function industryCacheKey(target = {}) {
-  return [target.industry, target.category, target.location, target.audienceLanguage || 'fa', researchMode(target), target.name, target.website, target.instagramHandle]
+  // Raw results collected before country filtering must not be reused abroad.
+  const country = marketCountry(target);
+  return [target.industry, target.category, target.location, target.audienceLanguage || 'fa', researchMode(target), target.name, target.website, target.instagramHandle, ...(country && country !== 'ir' ? [`country-${country}`] : [])]
     .map((value) => clean(value).toLowerCase().replace(/\s+/g, '-'))
     .join('|');
 }
@@ -527,10 +535,6 @@ function audienceLanguageLabel(value) {
   return ({ fa: 'فارسی زبان', en: 'English speaking audience', ar: 'عربی زبان', tr: 'ترکی زبان', de: 'آلمانی زبان', fr: 'فرانسوی زبان', multi: 'چندزبانه بین‌المللی' })[value] || '';
 }
 
-function isGlobalLocation(value = '') {
-  return /کل دنیا|سراسر دنیا|بین.?المللی|جهانی|global|worldwide|international/i.test(String(value));
-}
-
 function marketCollectionPlan(target = {}) {
   const mode = researchMode(target);
   const language = target.audienceLanguage && target.audienceLanguage !== 'any' ? audienceLanguageLabel(target.audienceLanguage) : '';
@@ -550,18 +554,6 @@ function marketCollectionPlan(target = {}) {
     queries: [...focusQueries, base, ...terms.map((term) => `${target.industry} ${language} ${term} ${location}`.trim()), ...(global ? [`${target.industry} ${target.category || ''} global`, `${target.industry} ${target.category || ''} international`, `${target.industry} ${target.category || ''} worldwide`] : [])]
       .filter((item, index, items) => item && items.indexOf(item) === index),
   };
-}
-
-const FOREIGN_LOCATION_MARKERS = /\b(canada|toronto|usa|u\.s\.a|united states|america|uk|united kingdom|london|germany|deutschland|australia|dubai|uae|turkey|istanbul)\b|کانادا|تورنتو|آمریکا|انگلیس|لندن|آلمان|استرالیا|دبی|امارات|ترکیه|استانبول/i;
-
-function isWithinGeographicScope(business, target = {}) {
-  const scope = clean(target.location).toLowerCase();
-  const location = clean(business.location);
-  if (!scope || !location) return true;
-  // Iran is a country-wide scope: keep Iranian city-level records, but reject
-  // explicit foreign locations that can leak in through broad Maps searches.
-  if (/\biran\b|ایران/i.test(scope)) return !FOREIGN_LOCATION_MARKERS.test(location);
-  return true;
 }
 
 function matchesResearchMode(business, target = {}) {

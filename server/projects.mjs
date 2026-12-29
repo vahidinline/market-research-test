@@ -1,3 +1,4 @@
+import { active, publicJob } from './jobs.mjs';
 import { requireUser } from './auth.mjs';
 import { hash, putBlob, putSnapshot, getSnapshot, randomUUID } from './store.mjs';
 import { fail, json } from './http-utils.mjs';
@@ -18,17 +19,20 @@ export async function projects(request, db) {
     if (id) {
       const row = await c.findOne({ _id: id });
       if (!row || !allowed(row)) throw fail(403, 'دسترسی ندارید.');
-      return json({ id, name: row.name, updated_at: row.updatedAt, snapshot: await getSnapshot(db, row.blob, row.format) });
+      if (url.searchParams.get('lightweight') === 'true' && [...active,'paused'].includes(row.job?.state)) {
+        return json({ id, job: publicJob(row.job) });
+      }
+      return json({ id, name: row.name, updated_at: row.updatedAt, job: publicJob(row.job), snapshot: await getSnapshot(db, row.blob, row.format) });
     }
     const rows = await c.find(user.role === 'root' ? {} : { $or: [{ ownerId: user._id }, { ['permissions.' + user._id]: { $in: ['view','edit'] } }, { _id: { $in: Object.keys(user.permissions || {}).filter(id => ['view','edit'].includes(user.permissions[id])) } }] }).sort({ updatedAt: -1 }).toArray();
-    const list = rows.map(row => ({ id: row._id, name: row.name, industry: row.industry, updated_at: row.updatedAt,
+    const list = rows.map(row => ({ id: row._id, name: row.name, industry: row.industry, updated_at: row.updatedAt, job: publicJob(row.job),
       snapshot: row.summary || {} }));
     return json({ projects: list });
   }
   if (request.method === 'DELETE') {
     const row = await c.findOne({ _id: id });
     if (!row || !allowed(row)) throw fail(403, 'دسترسی ندارید.');
-    await c.deleteOne({ _id: id }); return json({ ok: true });
+    if (!(await c.deleteOne({ _id: id, 'job.state': { $nin: active } })).deletedCount) throw fail(409, 'تحقیق در حال اجراست.'); return json({ ok: true });
   }
   if (request.method !== 'POST') throw fail(405, 'Method not allowed');
   const body = await request.json();
@@ -36,12 +40,22 @@ export async function projects(request, db) {
   const projectId = body.id || randomUUID();
   const existing = await c.findOne({ _id: projectId });
   if (existing && !allowed(existing)) throw fail(403, 'دسترسی ویرایش ندارید.');
+  if (existing?.job && existing.job.state !== 'done') throw fail(409, 'این تحقیق در سرور ثبت شده است.');
+  let job;
+  if (body.enqueue) {
+    if (user.role !== 'root') throw fail(403,'دسترسی مجاز نیست.');
+    const d = body.snapshot._draft;
+    if (existing && existing.summary?._draft?.stage !== 'form') throw fail(409,'پروژه قبلاً ثبت شده است.');
+    if (!d?.form?.target?.name || !Array.isArray(d.form.competitors) || !d.form.aiConfig?.providerId) throw fail(400,'اطلاعات پروژه یا مدل کامل نیست.');
+    body.snapshot._draft = {form:d.form,stage:'collecting',chunks:{methodology:{},completion:{}}};
+    job = {state:'queued',userId:user._id,revision:randomUUID(),step:0,updatedAt:new Date()};
+  }
   const blob = await putSnapshot(db, body.snapshot);
   const meta = body.snapshot._project || {};
   const summary = { _project: { ownerEmail: meta.ownerEmail, target: { ownerName: meta.target?.ownerName, ownerEmail: meta.target?.ownerEmail }, invitation: meta.invitation },
     ...(body.snapshot._draft ? { _draft: { stage: body.snapshot._draft.stage, error: body.snapshot._draft.error } } : {}) };
   const rawToken = body.snapshot?._project?.ownerAccessToken;
-  await c.updateOne({ _id: projectId }, { $set: { name: body.name, industry: body.industry || '', blob, format: 'snapshot-split-v1', summary,
+  await c.updateOne({ _id: projectId, 'job.state': { $nin: ['running','queued','approval','paused'] } }, { $set: { ...(job ? {job} : {}), name: body.name, industry: body.industry || '', blob, format: 'snapshot-split-v1', summary,
     ownerTokenHash: rawToken ? hash(rawToken) : null, updatedAt: new Date() },
     $setOnInsert: { ownerId: user._id, permissions: {}, createdAt: new Date() } }, { upsert: true });
   return json({ id: projectId });

@@ -59,13 +59,15 @@ export default function CpmApproval({ model, versions = [], target, onApprove, o
     const weight = Number((1 / items.length).toFixed(4));
     items.forEach((item, index) => { item.weight = index === items.length - 1 ? Number((1 - weight * (items.length - 1)).toFixed(4)) : weight; });
   };
-  const submit = () => {
+  const submit = async () => {
+    if(saving)return;
+    setSaving(true);
     try {
       const approved = approveCpmModel(draft, { operatorEdited: dirty });
-      onApprove(approved);
+      await onApprove(approved);
     } catch (validationError) {
       setError(validationError.message);
-    }
+    } finally {setSaving(false)}
   };
   const decideCandidate = (candidateIndex, status, destination) => {
     try {

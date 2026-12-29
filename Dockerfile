@@ -14,6 +14,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 COPY --from=build /app/dist ./dist
 COPY server ./server
+COPY src/utils ./src/utils
 USER node
 EXPOSE 3000
 CMD ["node", "server/index.mjs"]

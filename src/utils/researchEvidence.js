@@ -1,6 +1,37 @@
 import { fixedDigitalCriterion, VISUAL_REVIEW_NOTICE } from './socialCriteria.js';
 import { recentPosts } from './researchPolicy.js';
-const text = (value, size = 1100) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, size);
+import { postComments, postLikes } from './apify.js';
+import { ENGAGEMENT_METHOD } from './engagementScoring.js';
+import { wellFormed } from './wellFormed.js';
+const text = (value, size = 1100) => wellFormed(String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, size));
+/**
+ * Site text usually opens with the same menu and ends with the same footer.
+ * Drop them so the short excerpt shows what each page is about, and keep the
+ * end of the first page, where the address and contact details are.
+ */
+export function pageBodies(pages) {
+  const words = pages.map(page => {
+    const title = text(page.title, 300), body = text(page.text, 6000);
+    return (title && body.startsWith(title) ? body.slice(title.length).trim() : body).split(' ');
+  });
+  if (words.length < 2) return words.map(list => list.join(' '));
+  const shared = fromEnd => {
+    let count = 0;
+    const at = list => fromEnd ? list[list.length - 1 - count] : list[count];
+    while (count < 400 && at(words[1]) && words.slice(1).every(list => at(list) === at(words[1]))) count++;
+    return count;
+  };
+  const head = shared(false), tail = shared(true);
+  const same = (list, count, fromEnd) => count > 0 && words[1].length > count && (fromEnd ? list.slice(-count).join(' ') === words[1].slice(-count).join(' ') : list.slice(0, count).join(' ') === words[1].slice(0, count).join(' '));
+  return words.map((list, index) => {
+    const body = list.slice(same(list, head, false) && list.length > head ? head : 0, same(list, tail, true) && list.length > head + tail ? -tail || undefined : undefined).join(' ');
+    if (index) return body;
+    const ending = list.slice(-45).join(' ');
+    return body.length > 480 ? `${body.slice(0, 480)} … ${ending}` : body;
+  });
+}
+const engagementMetrics = summary => summary?.engagementMethod === ENGAGEMENT_METHOD && summary.engagementRate != null
+  ? { engagement: { method: ENGAGEMENT_METHOD, rate: summary.engagementRate, medianLikes: summary.medianLikes, medianComments: summary.medianComments, posts: summary.postsAnalyzed, hiddenLikePosts: summary.hiddenLikePosts } } : {};
 export function businessEvidence(business = {}) {
   const entries = []; const seen = new Set();
   const add = (channel, url, content, metrics = null) => {
@@ -9,10 +40,13 @@ export function businessEvidence(business = {}) {
     entries.push({ id: `e${entries.length + 1}`, channel, url: text(url, 600) || null, excerpt, ...(metrics ? { metrics } : {}) });
   };
   const profile = business.instagramData;
-  if (profile) add('instagram', `https://www.instagram.com/${business.instagramHandle || profile.username}/`, profile.biography || profile.bio || profile.fullName, { followers: profile.followersCount ?? null, posts: profile.postsCount ?? null });
-  for (const post of recentPosts(business.instagramPosts)) add('instagram', post.url, post.caption, { likes: post.likesCount ?? null, comments: post.commentsCount ?? null, views: post.videoViewCount ?? null, timestamp: post.timestamp ?? null });
+  // A failed lookup carries no facts about the business and is not evidence.
+  const emptyFailure = profile?.error && !profile.biography && !profile.fullName && profile.followersCount == null;
+  if (profile && !emptyFailure) add('instagram', `https://www.instagram.com/${business.instagramHandle || profile.username}/`, profile.biography || profile.bio || profile.fullName, { followers: profile.followersCount ?? null, posts: profile.postsCount ?? null, ...engagementMetrics(business.instagramSummary) });
+  for (const post of recentPosts(business.instagramPosts)) add('instagram', post.url, post.caption, { likes: postLikes(post), comments: postComments(post), views: post.videoViewCount ?? null, timestamp: post.timestamp ?? null });
   const pages = business.websiteData?.pages || [];
-  for (const page of pages.slice(0, 6)) add('website', page.url || business.website, `${page.title || ''} ${page.text || ''}`);
+  const bodies = pageBodies(pages.slice(0, 6));
+  for (const [index, page] of pages.slice(0, 6).entries()) add('website', page.url || business.website, `${page.title || ''} ${bodies[index]}`);
   if (!pages.length && business.websiteData?.text) add('website', business.website, business.websiteData.text);
   for (const [channel, payload] of Object.entries(business.platformData || {})) for (const item of (payload.items || []).slice(0, 5)) add(channel, item.url || item.postUrl || payload.sourceUrl, item.text || item.description || item.title);
   // The crawler already performs an HTML audit. Keep its measurements available

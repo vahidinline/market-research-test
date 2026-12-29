@@ -76,9 +76,6 @@ export default function LoadingScreen({
                 t.loading.wait}
             </p>
 
-            <p className="text-center text-sm leading-6 text-slate-300 mb-5">{language === 'fa'
-              ? 'می‌توانید در تب دیگری کار کنید. برای ادامه خودکار، این تب را باز نگه دارید. اگر آن را بستید، پروژه را از آرشیو باز کنید تا از آخرین مرحله ذخیره‌شده ادامه دهید.'
-              : 'Keep this tab open while working elsewhere. If you close it, reopen the project from the archive to resume from the last saved step.'}</p>
             <div className="space-y-4">
               {STEPS.map((step, index) => {
                 const isDone = index < animatedStep;

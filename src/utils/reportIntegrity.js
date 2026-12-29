@@ -1,6 +1,7 @@
 import { reportPositioningMaps } from './positioningMaps.js';
 import { businessEvidence, sanitizeProfileAnalysis } from './researchEvidence.js';
-import { normalizeInstagramHandle } from './apify.js';
+import { normalizeInstagramHandle, summarizeInstagramPosts } from './apify.js';
+import { instagramCollection } from './instagramStatus.js';
 import { calculateCpmMatrix } from './cpm.js';
 
 const postUrl = (post) => post?.url || post?.postUrl || (post?.shortCode ? `https://www.instagram.com/p/${post.shortCode}/` : null);
@@ -20,8 +21,16 @@ export function enforceReportIntegrity(analysis, profilesData) {
   const result = structuredClone(analysis || {});
   const businesses = [profilesData.target, ...(profilesData.competitors || [])];
   const enrichAnalysis = (competitor) => {
-    const business = competitor.isTarget ? profilesData.target : businesses.find((item) => sameBusiness(competitor, item));
-    if (!business) return competitor;
+    const source = competitor.isTarget ? profilesData.target : businesses.find((item) => sameBusiness(competitor, item));
+    if (!source) return competitor;
+    const collection = instagramCollection(source);
+    // Older reports counted the collector's failure row as a post with zero likes.
+    const uncollected = Boolean(collection?.message);
+    const business = uncollected ? {
+      ...source,
+      instagramSummary: summarizeInstagramPosts([]),
+      instagramData: source.instagramData && { ...source.instagramData, postsCount: source.instagramData.postsCount || (collection.status === 'no_public_posts' ? 0 : null) },
+    } : source;
     const profile = business.instagramData;
     const summary = business.instagramSummary;
     const checked = result.researchMethodology ? sanitizeProfileAnalysis(competitor, business) : competitor;
@@ -35,7 +44,8 @@ export function enforceReportIntegrity(analysis, profilesData) {
     const website = websiteUrl ? business.websiteData : null;
     const hasWebsiteEvidence = Boolean(websiteUrl && (website?.text || website?.pagesCrawled > 0 || website?.pages?.some((page) => page.text) || (recorded?.website === websiteUrl && recorded.hasWebsiteEvidence)));
     const websiteStatus = !websiteUrl ? result.researchMethodology ? 'not_audited' : 'absent' : hasWebsiteEvidence ? 'audited' : 'not_audited';
-    const seo = hasWebsiteEvidence ? website?.seo || competitor.websiteAnalytics?.seo || null : null;
+    const audited = hasWebsiteEvidence ? website?.seo || competitor.websiteAnalytics?.seo : null;
+    const seo = Number.isFinite(audited?.overall) ? audited : null;
     return {
       ...(result.researchMethodology ? sanitizeProfileAnalysis(competitor, business) : competitor),
       instagramHandle: business.instagramHandle || competitor.instagramHandle,
@@ -55,6 +65,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
         engagementRate: summary?.engagementRate ?? null,
         mediaDistribution: summary?.mediaDistribution || {},
         mediaCounts: summary?.mediaCounts || {},
+        ...(collection ? { collection } : {}),
         bestContent: bestPost ? { title: postTitle(bestPost), link: postUrl(bestPost) } : null,
         evidence: {
           metrics: 'Apify',
@@ -67,8 +78,9 @@ export function enforceReportIntegrity(analysis, profilesData) {
         status: reviewedUnavailable ? presenceReview.status : websiteStatus,
         uxScore: hasWebsiteEvidence ? checked.websiteAnalytics?.uxScore ?? null : null,
         narrative: reviewedUnavailable ? presenceReview.note : hasWebsiteEvidence ? competitor.websiteAnalytics?.narrative || '' : websiteUrl ? 'داده کافی برای ارزیابی وب‌سایت موجود نیست.' : result.researchMethodology ? 'آدرس وب‌سایت ثبت نشده؛ نمی‌توان گفت این کسب‌وکار وب‌سایت ندارد.' : 'این کسب‌وکار وب‌سایت ندارد.',
-        mobileFriendly: result.researchMethodology ? null : hasWebsiteEvidence ? website ? Boolean(website.mobileMeta) : competitor.websiteAnalytics?.mobileFriendly ?? null : null,
-        onlineBooking: hasWebsiteEvidence ? website ? Boolean(website.hasBooking) : competitor.websiteAnalytics?.onlineBooking ?? null : null,
+        mobileFriendly: result.researchMethodology ? null : hasWebsiteEvidence ? website ? website.mobileMeta ?? null : competitor.websiteAnalytics?.mobileFriendly ?? null : null,
+        onlineBooking: hasWebsiteEvidence ? website ? website.hasBooking ?? null : competitor.websiteAnalytics?.onlineBooking ?? null : null,
+        ...(website?.crawlStatus ? { collection: { status: website.crawlStatus, archivedAt: website.archivedAt || null, httpStatus: website.status ?? null } } : {}),
         liveSupport: null,
         seoScore: seo?.overall ?? null,
         seo: seo || { onPage: null, technical: null, offPage: null, overall: null, status: 'not_audited' },

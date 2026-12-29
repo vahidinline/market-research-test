@@ -40,19 +40,19 @@ export async function listProjects() {
   return data.projects || [];
 }
 const saveQueues = new Map();
-export function saveProject(snapshot, target) {
+export function saveProject(snapshot, target, enqueue = false) {
   // Freeze the checkpoint now; later stages must not mutate an in-flight save.
   const frozen = structuredClone(snapshot);
   frozen.id ||= randomId();
   const frozenTarget = structuredClone(target);
   const previous = saveQueues.get(frozen.id) || Promise.resolve();
-  const pending = previous.catch(() => {}).then(() => saveProjectNow(frozen, frozenTarget));
+  const pending = previous.catch(() => {}).then(() => saveProjectNow(frozen, frozenTarget, enqueue));
   saveQueues.set(frozen.id, pending);
   const cleanup = () => { if (saveQueues.get(frozen.id) === pending) saveQueues.delete(frozen.id); };
   pending.then(cleanup, cleanup);
   return pending;
 }
-async function saveProjectNow(snapshot, target) {
+async function saveProjectNow(snapshot, target, enqueue) {
   const existingProject = snapshot?._project || {};
   const projectTarget = { ...(existingProject.target || {}), ...(target || {}) };
   const ownerEmail = String(projectTarget.ownerEmail || existingProject.ownerEmail || '').trim().toLowerCase();
@@ -69,7 +69,7 @@ async function saveProjectNow(snapshot, target) {
       accessMode: ownerEmail ? 'owner-panel' : 'admin',
     },
   };
-  const item = { id: snapshot.id || randomId(), name: target?.name || 'پروژه بدون نام', industry: target?.industry || '', snapshot: storedSnapshot, updated_at: new Date().toISOString() };
+  const item = { enqueue, id: snapshot.id || randomId(), name: target?.name || 'پروژه بدون نام', industry: target?.industry || '', snapshot: storedSnapshot, updated_at: new Date().toISOString() };
   const { response, data } = await sendProject(item);
   if (!response.ok || data.id !== item.id) throw new Error(data.error || 'ذخیره پروژه در MongoDB تأیید نشد.');
   return { ...item, persistence: 'remote' };
@@ -105,6 +105,12 @@ export function downloadProjectTransfer(project) {
   URL.revokeObjectURL(url);
 }
 
+// The analysis shown in the report, without raw search results and caches.
+const marketIntelligence = (value) => value ? {
+  overview: value.intro || '', definition: value.industryDefinition || '', subindustries: value.subindustries || [],
+  targetPlacement: value.targetPlacement || null, targetSubindustryBrief: value.targetSubindustryBrief || null,
+} : null;
+
 export function createInteroperableReportExport(report, target) {
   return {
     format: 'market-research-interoperable-report',
@@ -116,8 +122,11 @@ export function createInteroperableReportExport(report, target) {
         location: target?.location || '', marketScope: target?.marketScope || '', audienceLanguage: target?.audienceLanguage || 'fa',
         website: target?.website || '', instagramHandle: target?.instagramHandle || '',
       },
-      market: { overview: report?.industryOverview || '', categories: report?.marketCategories || [] },
+      market: { overview: report?.industryOverview || '', categories: report?.marketCategories || [], context: report?.marketContext || null, industryIntelligence: marketIntelligence(target?.industryIntelligence) },
+      methodology: report?.researchMethodology || null,
+      targetAnalysis: report?.targetAnalysis || null,
       competitors: report?.competitorAnalysis || report?.competitorList || [],
+      seo: report?.seoAudit || null,
       swot: report?.swot || {},
       competitivePositioning: { cpmModel: report?.cpmModel || null, cpmMatrix: report?.cpmMatrix || null, factorOverviews: report?.factorOverviews || {} },
       recommendations: report?.recommendations || [],
@@ -128,7 +137,8 @@ export function createInteroperableReportExport(report, target) {
         sourceStatus: report?.audienceTopicsMeta?.sourceStatus || {},
         items: report?.audienceTopics || [],
       },
-      sources: report?.sources || [],
+      // Every score cites these IDs; without them the export cannot be checked.
+      sources: report?.sources?.length ? report.sources : report?.researchEvidence || [],
     },
   };
 }
@@ -170,8 +180,8 @@ export async function importProjectTransfer(file) {
 export async function loadProject(id) {
   return (await loadProjectRecord(id))?.snapshot || null;
 }
-export async function loadProjectRecord(id) {
-  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+export async function loadProjectRecord(id, lightweight = false) {
+  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}&lightweight=${lightweight}`, { cache: 'no-store' });
   if (!response.ok) throw new Error(data.error || 'بارگذاری پروژه ناموفق بود.');
   return data;
 }

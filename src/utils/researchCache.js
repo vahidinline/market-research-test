@@ -1,7 +1,8 @@
+import { reportFetch } from './reportFetch.js';
 const INDUSTRY_PREFIX = 'industry_raw_v1:';
 
 export async function loadResearchCache(key) {
-  const response = await fetch(`/api/research-cache?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+  const response = await reportFetch(`/api/research-cache?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error('خواندن کش MongoDB ناموفق بود.');
   return (await response.json()).payload || null;
@@ -16,7 +17,7 @@ export async function loadResearchCacheFromKeys(keys) {
 }
 
 export async function saveResearchCache(key, payload) {
-  const response = await fetch('/api/research-cache', {
+  const response = await reportFetch('/api/research-cache', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, payload }),
   });
   if (!response.ok) throw new Error('ذخیره داده در MongoDB ناموفق بود.');

@@ -23,7 +23,7 @@ export function mergeStructures(parts) {
     }
     return [...map.values()];
   };
-  return { industryOverview: parts.map(part => part.industryOverview || '').join('\n\n'), industryDefinition: parts[0]?.industryDefinition || '', businessModels: merge('businessModels'), subindustries: merge('subindustries'), classifications: parts.flatMap(part => part.classifications) };
+  return { industryOverview: parts.map(part => part.industryOverview || '').sort((a, b) => b.length - a.length)[0] || '', industryDefinition: parts[0]?.industryDefinition || '', businessModels: merge('businessModels'), subindustries: merge('subindustries'), classifications: parts.flatMap(part => part.classifications) };
 }
 export function placementContext(structure, evidence) {
   const models = structure.businessModels.slice(0, 12).map(model => ({ name: model.name, definition: String(model.definition || '').slice(0, 400), modelType: model.modelType, businessIds: model.businessIds.slice(0, 3) }));

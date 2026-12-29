@@ -1,10 +1,11 @@
+import { reportFetch } from './reportFetch.js';
 import { researchScope } from './researchPolicy.js';
-import { runApifyActor } from './apify';
+import { runApifyActor } from './apify.js';
 
 const platforms = ['youtube', 'linkedin', 'reddit'];
 let configPromise;
 async function platformConfig() {
-  if (!configPromise) configPromise = fetch('/api/collection-config').then(async response => {
+  if (!configPromise) configPromise = reportFetch('/api/collection-config').then(async response => {
     if (!response.ok) throw new Error('دریافت تنظیمات کانال‌ها ناموفق بود.');
     return (await response.json()).adapters || {};
   }).catch(error => { configPromise = null; throw error; });

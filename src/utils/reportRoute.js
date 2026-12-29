@@ -1,4 +1,4 @@
-export const REPORT_TABS = ['industry', 'directory', 'competitors', 'comparison', 'swot', 'cpm', 'maps', 'strategy', 'topics', 'sources'];
+export const REPORT_TABS = ['industry', 'directory', 'competitors', 'seo', 'comparison', 'swot', 'cpm', 'maps', 'strategy', 'topics', 'sources'];
 export function readReportRoute(href) {
   const url = new URL(href, 'https://market.example');
   const tab = url.searchParams.get('tab');

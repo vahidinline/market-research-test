@@ -1,35 +1,16 @@
-import { hash, putBlob, getBlob } from './store.mjs';
+import { jobs } from './jobs.mjs';
 import { storageErrorResponse } from './storage-errors.mjs';
 import { allowedOrigin, configuredOrigins } from './origin.mjs';
 import { auth, requireUser } from './auth.mjs';
 import { providers, analyze, usageReport } from './providers.mjs';
 import { collect, reconcile, apifyConfiguration, collectionProblems } from './collection.mjs';
 import { projects, researchCache } from './projects.mjs';
-import { fail, json, safeFetch } from './http-utils.mjs';
-import { seoAudit, discoverSeoFiles } from './seo.mjs';
+import { fail, json } from './http-utils.mjs';
+import { inspect } from './website.mjs';
 async function website(request, db) {
   await requireUser(request, db, true);
   if (request.method !== 'POST') throw fail(405, 'POST required');
-  const body = await request.json();
-  const url = /^https?:/i.test(body.url) ? body.url : 'https://' + body.url;
-  const cacheKey = 'website:' + hash(new URL(url).href);
-  const cache = db.collection('website_cache');
-  const hit = await cache.findOne({ _id: cacheKey, expiresAt: { $gt: new Date() } });
-  if (hit && !body.refresh) return json(await getBlob(db, hit.blob));
-  const response = await safeFetch(url);
-  const html = await response.text();
-  const target = new URL(response.url || url);
-  const discovery = await discoverSeoFiles(target, url => safeFetch(url));
-  const seo = seoAudit(html, target, response, discovery);
-  const result = { url: target.href, status: response.status, title: seo.checks.title,
-    rawHtml: html, text: html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g,' ').trim(),
-    hasBooking: /رزرو|booking|appointment/i.test(html), hasContact: /contact|تماس/i.test(html),
-    hasBlog: /blog|بلاگ/i.test(html), mobileMeta: seo.checks.viewport, seo };
-  if (response.ok) {
-    const blob = await putBlob(db, result);
-    await cache.replaceOne({ _id: cacheKey }, { _id: cacheKey, blob, expiresAt: new Date(Date.now() + 86400000) }, { upsert: true });
-  }
-  return json(result);
+  return json(await inspect(await request.json(), db));
 }
 async function sendInvite(request, db) {
   await requireUser(request, db, true);
@@ -101,6 +82,7 @@ export async function api(request, db) {
     }
     if (url.pathname === '/api/apify/reconcile' && request.method === 'POST') return await reconcile(request, db);
     if (url.pathname === '/api/apify') return await collect(request, db);
+    if (url.pathname === '/api/jobs') return await jobs(request,db);
     if (url.pathname === '/api/projects') return await projects(request, db);
     if (url.pathname === '/api/research-cache') return await researchCache(request, db);
     if (url.pathname === '/api/website') return await website(request, db);

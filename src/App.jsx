@@ -1,31 +1,27 @@
-import { mapConcurrent } from './utils/analysisStages.js';
+import JobStatus, { jobRequest } from './components/JobStatus';
 import { readReportRoute, reportUrl } from './utils/reportRoute.js';
-import { restoreSocialCriteria, needsDigitalCriteriaReview } from './utils/socialCriteria.js';
 import { researchScope } from './utils/researchPolicy.js';
 import { shouldResumeDraft, normalizeDraft } from './utils/draftResume.js';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ConfigForm from './components/ConfigForm';
 import LoadingScreen from './components/LoadingScreen';
 import ResearchDashboard from './components/ResearchDashboard';
 import CpmApproval from './components/CpmApproval';
 import {
-  fetchInstagramProfiles,
-  importLegacyInstagram,
-  fetchInstagramPosts,
-  normalizeProfile,
   estimateEngagementRate,
   summarizeInstagramPosts,
   normalizeInstagramHandle,
   postOwnerHandle,
 } from './utils/apify';
-import { completeResearchWithApprovedCpm, generateAudienceTopics, generateTopicSearchQueries, prepareResearchMethodology } from './utils/ai';
+import { analyzeWithAI, generateAudienceTopics, generateTopicSearchQueries } from './utils/ai';
+import { collectSeoAudit } from './utils/seoAudit.js';
 import { MOCK_ANALYSIS } from './utils/mockData';
 import AuthGate from './components/AuthGate';
 import AiLogs from './components/AiLogs';
-import { loadProject, loadOwnerProjectRecord, saveProject } from './utils/projects';
-import { inspectWebsite } from './utils/website';
-import { collectAllPlatformData, collectTopicDiscoveryData } from './utils/platforms';
-import { loadResearchCacheFromKeys, saveResearchCache } from './utils/researchCache';
+import { loadProjectRecord, loadOwnerProjectRecord, saveProject } from './utils/projects';
+
+import { collectTopicDiscoveryData } from './utils/platforms';
+import { loadResearchCacheFromKeys } from './utils/researchCache';
 import { enforceReportIntegrity } from './utils/reportIntegrity';
 import { useLanguage } from './i18n.jsx';
 import { loadAiSettings } from './utils/aiSettings';
@@ -64,20 +60,11 @@ export default function App() {
   const [reportAiRuntime, setReportAiRuntime] = useState(null);
   const [currentProjectId, setCurrentProjectId] = useState(null);
   const [ownerPanel, setOwnerPanel] = useState({ loading: false, error: '', project: null });
-  // Keep scraped data for this app session so an AI parse/retry never costs another Apify run.
-  const profilesCache = useRef(new Map());
+  const [job,setJob]=useState(null);
+  const refreshRoute=useCallback(()=>setRouteRetry(n=>n+1),[]);
   const activeDraft = useRef(null);
   const [draftNotice, setDraftNotice] = useState('');
   const [loadedDraft, setLoadedDraft] = useState(null);
-  useEffect(() => {
-    const onRetry = (event) => setLoadingMessage(event.detail.reason === 'quota'
-      ? 'کمی مکث برای آزاد شدن ظرفیت مدل. حدود ' + Math.ceil(event.detail.delayMs / 1000).toLocaleString('fa-IR') + ' ثانیه دیگر خودکار تلاش می‌کنیم. صفحه را باز نگه دارید.'
-      : 'در حال برقراری دوباره ارتباط با سرویس تحلیل؛ ادامه به‌صورت خودکار انجام می‌شود.');
-    const onRetryStart = () => setLoadingMessage('در حال ادامه تحلیل…');
-    window.addEventListener('ai-retry', onRetry);
-    window.addEventListener('ai-retry-start', onRetryStart);
-    return () => { window.removeEventListener('ai-retry', onRetry); window.removeEventListener('ai-retry-start', onRetryStart); };
-  }, []);
   const persistDraft = async () => {
     const draft = activeDraft.current;
     if (!draft) return;
@@ -101,18 +88,6 @@ export default function App() {
     if (snapshot?._draft?.stage === 'form') activeDraft.current.data.form = { provider: form.provider, target: form.target, competitors: form.competitors, industryIntelligence: form.industryIntelligence, aiConfig: { providerId: form.aiConfig?.providerId, model: form.aiConfig?.model, fallbackModels: form.aiConfig?.fallbackModels || [] } };
     return activeDraft.current.data;
   };
-  const checkpoint = (phase) => ({
-    chunks: activeDraft.current.data.chunks[phase], save: persistDraft,
-    saveIndicators: async (model, status) => {
-      const draft = activeDraft.current.data;
-      const versions = draft.indicatorVersions || [];
-      if (!versions.some(version => version.status === status && JSON.stringify(version.model) === JSON.stringify(model))) {
-        draft.indicatorVersions = [...versions, { id: crypto.randomUUID(), createdAt: new Date().toISOString(), status, model: structuredClone(model) }];
-      }
-      const saved = await persistDraft();
-      if (saved?.persistence !== 'remote') throw new Error('شاخص‌ها در مرورگر حفظ شدند؛ ثبت دیتابیس ناموفق بود. ادامه را پس از برقراری ارتباط انجام دهید.');
-    },
-  });
   const handleSaveDraft = async (form) => {
     const sameFormDraft = activeDraft.current?.data.stage === 'form' ? { id: activeDraft.current.id, _project: activeDraft.current.projectMeta, _draft: activeDraft.current.data } : loadedDraft;
     beginDraft(form, sameFormDraft);
@@ -120,18 +95,6 @@ export default function App() {
     setLoadedDraft({ ...saved.snapshot, id: saved.id });
     return activeDraft.current.id;
   };
-  const recordDraftError = async (error) => {
-    const reason = error.message || 'تحلیل کامل نشد.';
-    let saved = false;
-    if (activeDraft.current) {
-      activeDraft.current.data.error = reason;
-      setLoadingMessage('در حال ذخیره پیشرفت تحلیل…');
-      try { saved = (await persistDraft())?.persistence === 'remote'; } catch { /* Show the unconfirmed save state. */ }
-    }
-    setPauseSaved(saved);
-    setLoadingError(reason);
-  };
-
   const runWithMockData = (target) => {
     setIsMock(true);
     setReportTarget(target || { name: 'کسب‌وکار هدف', industry: 'عمومی' });
@@ -140,200 +103,32 @@ export default function App() {
   };
 
   const handleSubmit = async (formData) => {
-    const { provider, apifyToken, aiConfig, target, competitors, industryIntelligence, useMockData } =
-      formData;
-
-    target.outputLanguage = language;
-    if (useMockData) {
-      runWithMockData(target);
-      return;
-    }
-
-    setAppState(STATE.LOADING);
-    setReportAiRuntime({ provider, config: aiConfig });
-    setReportTarget({ ...target, industryIntelligence });
+    if(formData.useMockData)return runWithMockData(formData.target);
+    const draft=beginDraft(formData,activeDraft.current ? {id:activeDraft.current.id,_project:activeDraft.current.projectMeta} : loadedDraft);
     setLoadingError(null);
-    setLoadingStep(0);
-
-    try {
-      const draft = beginDraft(formData, formData._resumeSnapshot || loadedDraft);
-      draft.error = null;
-      if (draft.stage === 'form') draft.stage = 'collecting';
-      await persistDraft();
-      // Keep the durable draft address in the URL so a reload can recover it.
-      if (activeDraft.current) navigateReport(activeDraft.current.id, 'industry', true);
-      if (draft.preliminary) {
-        const savedModel = draft.approvedModel || draft.preliminary.cpmModel;
-        const needsReview = needsDigitalCriteriaReview(savedModel);
-        const preliminary = needsReview ? { ...draft.preliminary, cpmModel: { ...restoreSocialCriteria(savedModel), status: 'proposed' } } : draft.preliminary;
-        const context = { provider, aiConfig, target: draft.form.target, competitors, profilesData: draft.profilesData, preliminary };
-        setPendingResearch(context);
-        if (draft.approvedModel && !needsReview) { await handleApproveCpm(draft.approvedModel, context); return; }
-        if (needsReview) setDraftNotice('چارچوب سوشال و وب‌سایت مطابق نمونه مرجع اصلاح شد؛ مدل را بررسی و تأیید کنید تا امتیازها دوباره محاسبه شوند.');
-        setAppState(STATE.CPM_APPROVAL);
-        return;
-      }
-      let profilesData = draft.profilesData;
-      if (!profilesData) {
-      // Step 0: reuse persistent raw data, otherwise call Apify once and save immediately.
-      setLoadingStep(0);
-      setLoadingMessage('بررسی داده‌های ذخیره‌شده برای جلوگیری از اجرای مجدد Apify...');
-      const allHandles = [
-        target.instagramHandle,
-        ...competitors.map((c) => c.instagramHandle),
-      ].filter(Boolean);
-
-      const normalizedHandles = [...new Set(allHandles.map(normalizeInstagramHandle).filter(Boolean).map((handle) => handle.toLowerCase()))].sort();
-      const handleSignature = normalizedHandles.join('|');
-      const cacheKey = `instagram-v2:${handleSignature}`;
-      const legacyRawKey = allHandles.map((handle) => String(handle).trim().toLowerCase()).sort().join('|');
-      const { payload: persisted, matchedKey } = await loadResearchCacheFromKeys([cacheKey, handleSignature, legacyRawKey]);
-      let profiles = persisted?.profiles || profilesCache.current.get(cacheKey) || [];
-      let posts = persisted?.posts || profilesCache.current.get(`${cacheKey}:posts`) || [];
-      if (persisted) {
-        await importLegacyInstagram(profiles, posts, normalizedHandles);
-        profilesCache.current.set(cacheKey, profiles);
-        profilesCache.current.set(`${cacheKey}:posts`, posts);
-        setLoadingMessage('داده خام Instagram از کش بازیابی شد؛ هزینه جدیدی برای Apify ایجاد نشد.');
-        if (matchedKey !== cacheKey) saveResearchCache(cacheKey, persisted).catch((error) => console.error('Cache key migration failed', error));
-      }
-      if (allHandles.length > 0 && !persisted) {
-        setLoadingMessage('مرحله ۱ از ۶: دریافت پروفایل‌های Instagram...');
-        const rawProfiles = await fetchInstagramProfiles(
-          apifyToken,
-          allHandles,
-        );
-        profiles = rawProfiles.map(normalizeProfile).filter(Boolean);
-        profilesCache.current.set(cacheKey, profiles);
-        setLoadingMessage('مرحله ۲ از ۶: دریافت پست‌ها و Reels عمومی...');
-        posts = await fetchInstagramPosts(apifyToken, allHandles, 30);
-        profilesCache.current.set(`${cacheKey}:posts`, posts);
-        setLoadingMessage('ذخیره داده خام در MongoDB...');
-        const compactPosts = posts.map((post) => ({
-          ...post, raw: post,
-          ownerUsername: post.ownerUsername || post.username || post.owner?.username || '',
-          profileUrl: post.profileUrl || post.inputUrl || '',
-          type: post.type || post.mediaType || '', isVideo: Boolean(post.isVideo),
-          timestamp: post.timestamp || post.takenAt || post.taken_at || post.date || null,
-          caption: String(post.caption || post.text || ''),
-          likesCount: post.likesCount ?? post.likes ?? 0,
-          commentsCount: post.commentsCount ?? post.comments ?? 0,
-          videoViewCount: post.videoViewCount ?? post.videoPlayCount ?? post.views ?? 0,
-          url: post.url || post.postUrl || '', shortCode: post.shortCode || '',
-        }));
-        posts = compactPosts;
-        profilesCache.current.set(`${cacheKey}:posts`, posts);
-        await saveResearchCache(cacheKey, { profiles, posts, handles: normalizedHandles, schemaVersion: 3 });
-      }
-
-      // Step 1: Enrich profiles
-      setLoadingStep(1);
-      setLoadingMessage('مرحله ۳ از ۶: محاسبه تعامل و شاخص‌های محتوایی...');
-      const enrichedProfiles = profiles.map((p) => ({
-        ...p,
-        engagementRate: estimateEngagementRate(p),
-      }));
-
-      const profileMap = {};
-      enrichedProfiles.forEach((p) => {
-        profileMap[normalizeInstagramHandle(p.username).toLowerCase()] = p;
-      });
-
-      const enrichBusiness = (business, websiteDataForBusiness, channels) => {
-        const handle = normalizeInstagramHandle(business.instagramHandle).toLowerCase();
-        const businessPosts = posts.filter((post) => postOwnerHandle(post) === handle);
-        const instagramData = profileMap[handle] || null;
-        return {
-          ...business,
-          instagramHandle: handle,
-          instagramData,
-          instagramPosts: businessPosts,
-          instagramSummary: summarizeInstagramPosts(businessPosts, instagramData?.followersCount || 0),
-          websiteData: websiteDataForBusiness,
-          platformData: channels,
-        };
-      };
-
-      setLoadingMessage('مرحله ۴ از ۶: بررسی Websiteهای ثبت‌شده...');
-      const websiteData = await mapConcurrent([target, ...competitors], 3, business => inspectWebsite(business.website));
-      const platformData = await collectAllPlatformData(apifyToken, [target, ...competitors], target);
-      profilesData = {
-        target: enrichBusiness(target, websiteData[0], platformData[0]),
-        competitors: competitors.map((c, index) => ({
-          ...enrichBusiness(c, websiteData[index + 1], platformData[index + 1]),
-        })),
-      };
-
-      draft.profilesData = profilesData;
-      draft.stage = 'methodology';
-      await persistDraft();
-      }
-      // Step 2: AI analysis
-      setLoadingStep(2);
-      setLoadingMessage('مرحله ۵ از ۶: تولید تحلیل عمیق بازار و رقبا...');
-      const enrichedTarget = { ...target, industryIntelligence };
-      const preliminary = await prepareResearchMethodology(
-        provider, aiConfig, enrichedTarget, competitors, profilesData,
-        (message) => setLoadingMessage(`مرحله ۵ از ۶: ${message}`), checkpoint('methodology'),
-      );
-      draft.preliminary = preliminary;
-      draft.stage = 'cpm_approval';
-      await persistDraft();
-      setPendingResearch({ provider, aiConfig, target: enrichedTarget, competitors, profilesData, preliminary });
-      setAppState(STATE.CPM_APPROVAL);
-    } catch (err) {
-      console.error(err);
-      await recordDraftError(err);
+    setAppState(STATE.LOADING);
+    setLoadingMessage('در حال ثبت درخواست روی سرور… تا تأیید ثبت، این صفحه را باز نگه دارید.');
+    const {id,projectMeta}=activeDraft.current;
+    try{
+      await saveProject({id,_project:projectMeta,_draft:draft},draft.form.target,true);
+    }catch(e){
+      try{if(!await jobRequest(id))throw e}
+      catch{setLoadingError(e.message);return}
     }
+    setDraftNotice('');
+    setLoadedDraft(null);
+    activeDraft.current=null;
+    if(route.projectId===id)refreshRoute();else navigateReport(id);
   };
 
-  const handleApproveCpm = async (approvedModel, context = pendingResearch) => {
-    if (!context) return;
-    const { provider, aiConfig, target, competitors, profilesData, preliminary } = context;
-    setAppState(STATE.LOADING);
-    setLoadingError(null);
-    setLoadingStep(2);
-    try {
-      const draft = activeDraft.current.data;
-      if (draft.approvedModel && JSON.stringify(draft.approvedModel.factors) !== JSON.stringify(approvedModel.factors)) draft.chunks.completion = {};
-      await checkpoint('methodology').saveIndicators(approvedModel, 'approved');
-      draft.approvedModel = approvedModel;
-      draft.stage = 'scoring';
-      draft.error = null;
-      await persistDraft();
-      setLoadingMessage('مرحله ۵ از ۶: مدل CPM تأیید شد؛ امتیازدهی همه برندها با نسخه قفل‌شده...');
-      let analysis = await completeResearchWithApprovedCpm(
-        provider, aiConfig, target, competitors, profilesData, preliminary, approvedModel,
-        (message) => setLoadingMessage(`مرحله ۵ از ۶: ${message}`), checkpoint('completion'),
-      );
-      setLoadingStep(3);
-      setLoadingMessage('مرحله ۶ از ۶: ذخیره گزارش نهایی و آماده‌سازی داشبورد...');
-      analysis.analysisMetrics = ['methodology', 'completion'].flatMap(phase => draft.chunks[phase]?.['analysis-metrics-v1'] || []);
-      analysis = enforceReportIntegrity(analysis, profilesData);
-      setReportTarget(target);
-      setReportData(analysis);
-      const savedProject = await saveProject({ ...analysis, _rawSources: profilesData, indicatorVersions: draft.indicatorVersions || [], approvedModel: draft.approvedModel, id: activeDraft.current.id, _project: activeDraft.current.projectMeta }, target);
-      if (savedProject.persistence !== 'remote') setDraftNotice('گزارش نهایی در این مرورگر ذخیره شد؛ سرور در دسترس نبود.');
-      activeDraft.current = null;
-      setLoadedDraft(null);
-      if (savedProject.persistence === 'remote') setDraftNotice('');
-      setCurrentProjectId(savedProject.id);
-      navigateReport(savedProject.id);
-      setPendingResearch(null);
-      setIsMock(false);
-      setAppState(STATE.REPORT);
-    } catch (err) {
-      console.error(err);
-      await recordDraftError(err);
-    }
-  };
-
-  const handleUseMockFallback = () => {
-    setLoadingError(null);
-    runWithMockData(reportTarget);
+  const decide=async(action,model)=>{
+    const next=await jobRequest(route.projectId,{action,model,revision:job.revision});
+    setJob(next);
+    if(action==='approve'){setAppState(STATE.LOADING);setPendingResearch(null)}
   };
 
   const handleReset = () => {
+    setJob(null);setDraftNotice('');
     navigateReport(null);
     setRouteLoad({ loading: false, error: '' });
     activeDraft.current = null;
@@ -398,12 +193,28 @@ export default function App() {
     topicDraft.platformData = platformData;
     await saveTopicDraft();
     onProgress('تحلیل سیگنال‌ها و ساخت ۵۰ موضوع پرتکرار...');
-    const audienceTopics = await generateAudienceTopics(runtime.provider, runtime.config, reportTarget, reportData, platformData, onProgress, { chunks: topicDraft.chunks, save: saveTopicDraft });
+    const audienceTopics = await generateAudienceTopics(runtime.provider, runtime.config, reportTarget, reportData, platformData, onProgress, { chunks: topicDraft.chunks, save: saveTopicDraft }, reportData._rawSources ? [reportData._rawSources.target, ...(reportData._rawSources.competitors || [])] : []);
     const updated = { ...reportData, id: currentProjectId || reportData.id, audienceTopics, audienceTopicsMeta: { updatedAt: new Date().toISOString(), searchMode: 'market_wide_keyword_discovery', searchQueries, scope: researchScope(reportTarget), sourceStatus: Object.fromEntries(Object.entries(platformData).map(([key, value]) => [key, value.status])) } };
     delete updated.audienceTopicDraft;
     await saveProject(updated, reportTarget);
     setReportData(updated);
     return audienceTopics;
+  };
+
+  const handleRefreshSeo = async (onProgress = () => {}) => {
+    if (!reportData || !reportTarget) throw new Error('گزارش فعالی برای به‌روزرسانی وجود ندارد.');
+    const globalAi = loadAiSettings();
+    const runtime = reportAiRuntime || { provider: 'panel', config: { providerId: globalAi.providerId, model: globalAi.model, fallbackModels: globalAi.fallbackModels } };
+    const profile = reportData.targetAnalysis || {};
+    const seoAudit = await collectSeoAudit({
+      target: { ...reportTarget, website: reportTarget.website || profile.website || '' },
+      competitors: (reportData.competitorAnalysis || []).filter((item) => !item.isTarget).map(({ name, website, instagramHandle }) => ({ name, website, instagramHandle })),
+      analyze: (prompt) => analyzeWithAI(runtime.provider, runtime.config, prompt), onProgress, refresh: Boolean(reportData.seoAudit),
+    });
+    const updated = { ...reportData, id: currentProjectId || reportData.id, seoAudit };
+    const saved = await saveProject(updated, reportTarget);
+    setReportData(updated);
+    if (saved.persistence !== 'remote') throw new Error('بررسی انجام شد، اما ذخیره در سرور انجام نشد.');
   };
 
   const handleSaveAnalysis = async (key, value) => {
@@ -413,15 +224,29 @@ export default function App() {
   };
 
   const handleLoadProject = async (id, isActive = () => true) => {
-    const snapshot = await loadProject(id);
+    const record=await loadProjectRecord(id,true);
+    if(!isActive())return;
+    const snapshot=record.snapshot;
+    setCurrentProjectId(null);
+    setJob(record.job);
+    setDraftNotice('');
+    setLoadingError(null);
+    activeDraft.current=null;
+    if(record.job && !['approval','done'].includes(record.job.state)){
+      setAppState(STATE.LOADING);return;
+    }
     if (!isActive()) return;
     if (!snapshot) throw new Error('پیش‌نویس بارگذاری نشد؛ اتصال را بررسی کنید و دوباره ادامه دهید.');
     if (snapshot) {
       if (snapshot._draft) {
         if (!shouldResumeDraft(snapshot._draft)) { setLoadedDraft({ ...snapshot, id }); setAppState(STATE.FORM); setDraftNotice('پیش‌نویس فرم بازیابی شد؛ برای شروع تحلیل، دکمه شروع را بزنید.'); return; }
-        // Loading the route ends once the draft is restored. Analysis has its
-        // own loading and error UI and can take several minutes.
-        void handleSubmit({ ...snapshot._draft.form, apifyToken: '', _resumeSnapshot: { ...snapshot, id } });
+        if(record.job?.state==='approval'){
+          setPendingResearch(snapshot._draft);
+          setAppState(STATE.CPM_APPROVAL);
+        }else{
+          setJob({state:'paused',updatedAt:record.updated_at,message:'پیش‌نویس قبلی آماده ادامه روی سرور است.'});
+          setAppState(STATE.LOADING);
+        }
         return;
       }
       const savedTarget = snapshot._project?.target || { name: 'پروژه ذخیره‌شده' };
@@ -461,12 +286,9 @@ export default function App() {
     const current = routeLoader.current;
     if (!route.projectId) {
       setRouteLoad({ loading: false, error: '' });
-      if (current.currentProjectId) current.reset();
+      if (current.currentProjectId || current.appState !== STATE.FORM) current.reset();
       return;
     }
-    // A submit has already started this draft in this tab. Changing the URL
-    // must not start a second analysis of the same draft.
-    if (activeDraft.current?.id === route.projectId) return;
     if (current.currentProjectId === route.projectId && current.appState === STATE.REPORT) return;
     setRouteLoad({ loading: true, error: '' });
     current.load(route.projectId, () => active)
@@ -489,15 +311,13 @@ export default function App() {
     },
   };
   const app = appState === STATE.LOADING ? (
-    <LoadingScreen saved={pauseSaved} currentStep={loadingStep} message={loadingMessage} error={loadingError} onUseMockData={handleUseMockFallback} onResume={activeDraft.current ? () => handleSubmit({ ...activeDraft.current.data.form, _resumeSnapshot: { id: activeDraft.current.id, _project: activeDraft.current.projectMeta, _draft: activeDraft.current.data } }) : null} onBack={handleReset} language={language} />
+    job ? <JobStatus key={route.projectId} id={route.projectId} initial={job} onBack={handleReset} onChange={refreshRoute}/> :
+    <LoadingScreen saved={pauseSaved} currentStep={loadingStep} message={loadingMessage} error={loadingError} onResume={()=>handleSubmit(activeDraft.current.data.form)} onBack={handleReset} language={language} />
   ) : appState === STATE.CPM_APPROVAL && pendingResearch ? (
-    <CpmApproval versions={activeDraft.current?.data.indicatorVersions || []} model={activeDraft.current?.data.approvedModel || pendingResearch.preliminary.cpmModel} target={pendingResearch.target} onApprove={handleApproveCpm} onSaveDraft={async (model) => {
-      await checkpoint('methodology').saveIndicators(model, 'edited');
-      activeDraft.current.data.preliminary.cpmModel = model;
-      await persistDraft();
-    }} onCancel={handleReset} />
+    <CpmApproval versions={pendingResearch.indicatorVersions||[]} model={pendingResearch.preliminary.cpmModel} target={pendingResearch.form.target}
+      onApprove={model=>decide('approve',model)} onSaveDraft={model=>decide('edit',model)} onCancel={handleReset}/>
   ) : appState === STATE.REPORT && reportData ? (
-    <ResearchDashboard activeTab={currentProjectId ? route.tab : undefined} onTabChange={(tab) => currentProjectId && navigateReport(currentProjectId, tab)} onSaveAnalysis={handleSaveAnalysis} data={reportData} target={dashboardTarget} isMock={isMock} onReset={handleReset} presentationAi={globalAiRuntime} onRefreshTopics={handleRefreshTopics} />
+    <ResearchDashboard activeTab={currentProjectId ? route.tab : undefined} onTabChange={(tab) => currentProjectId && navigateReport(currentProjectId, tab)} onSaveAnalysis={handleSaveAnalysis} data={reportData} target={dashboardTarget} isMock={isMock} onReset={handleReset} presentationAi={globalAiRuntime} onRefreshTopics={handleRefreshTopics} onRefreshSeo={handleRefreshSeo} />
   ) : (
     <ConfigForm key={loadedDraft?.id || "new"} initialDraft={loadedDraft?._draft.form} onSaveDraft={handleSaveDraft} onSubmit={handleSubmit} loading={appState === STATE.LOADING} onLoadProject={async (id) => { if (route.projectId === id) setRouteRetry(value => value + 1); else navigateReport(id); }} language={language} />
   );

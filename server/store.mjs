@@ -14,6 +14,7 @@ export function database() {
     const db = client.db(process.env.MONGODB_DB || 'market_research');
     try { await Promise.all([
       db.collection('payloads.files').createIndex({ filename: 1 }),
+      db.collection('projects').createIndex({ 'job.state': 1, 'job.until': 1, 'job.updatedAt': 1 }),
       db.collection('users').createIndex({ email: 1 }, { unique: true }),
       db.collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('ai_cache').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),

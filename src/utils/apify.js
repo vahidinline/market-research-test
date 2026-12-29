@@ -1,3 +1,6 @@
+import { reportFetch } from './reportFetch.js';
+import { isInstagramFailure } from './instagramStatus.js';
+import { ENGAGEMENT_METHOD } from './engagementScoring.js';
 /**
  * Apify API utilities for fetching Instagram profile data
  */
@@ -6,13 +9,16 @@ export function normalizeInstagramHandle(value) {
   if (!value) return '';
   let handle = String(value).trim();
   try {
-    if (/^https?:\/\//i.test(handle)) handle = new URL(handle).pathname;
+    if (/^https?:\/\//i.test(handle)) {
+      const url = new URL(handle);
+      if (!/(^|\.)instagram\.com$/i.test(url.hostname)) return '';
+      handle = url.pathname.replace(/^\/+/, '');
+    }
   } catch {
     return '';
   }
   return handle
-    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
-    .replace(/^www\.instagram\.com\//i, '')
+    .replace(/^(www\.)?instagram\.com\//i, '')
     .replace(/^@/, '')
     .split(/[/?#]/)[0]
     .trim();
@@ -33,7 +39,7 @@ export async function runWebsiteCrawler(input, options = {}) {
 
 async function startAndCollectApifyRun(payload) {
   try {
-    const proxy = await fetch('/api/apify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, limit: 500 }) });
+    const proxy = await reportFetch('/api/apify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, limit: 500 }) });
     const body = await proxy.json().catch(() => ({}));
     if (!proxy.ok) throw new Error(body.error || `Apify proxy failed (${proxy.status})`);
     if (Array.isArray(body.items)) return body.items;
@@ -43,7 +49,7 @@ async function startAndCollectApifyRun(payload) {
     for (let attempt = 0; ['READY','RUNNING','TIMING-OUT','ABORTING'].includes(status) && attempt < 900; attempt++) {
       await new Promise(resolve => setTimeout(resolve, Math.min(20000, 5000 + failures * 2500)));
       try {
-        const response = await fetch(`/api/apify?action=status&${collectionQuery}`);
+        const response = await reportFetch(`/api/apify?action=status&${collectionQuery}`);
         const state = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(state.error || `Apify status failed (${response.status})`);
         status = state.status; failures = 0;
@@ -52,7 +58,7 @@ async function startAndCollectApifyRun(payload) {
       }
     }
     if(status!=='SUCCEEDED') throw new Error(`اجرای Apify با وضعیت ${status||'UNKNOWN'} پایان یافت.`);
-    const result=await fetch(`/api/apify?action=results&${collectionQuery}&limit=500`); const dataset=await result.json().catch(()=>({}));
+    const result=await reportFetch(`/api/apify?action=results&${collectionQuery}&limit=500`); const dataset=await result.json().catch(()=>({}));
     if(!result.ok) throw new Error(dataset.error||`Apify dataset failed (${result.status})`); return dataset.items||[];
   } catch (error) {
     if (error instanceof TypeError) throw new Error('ارتباط با سرویس جمع‌آوری داده برقرار نشد. سرویس /api/apify در دسترس نیست.');
@@ -141,28 +147,47 @@ export async function fetchInstagramPosts(apiToken, usernames, resultsLimit = 30
   }))).flat();
 }
 
+const count = (value) => {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+};
+/** Hidden likes arrive as -1; null keeps them apart from a real zero. */
+export const postLikes = (post) => count(post?.likesCount ?? post?.likes);
+export const postComments = (post) => count(post?.commentsCount ?? post?.comments);
+export const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return !sorted.length ? null : sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
 export function summarizeInstagramPosts(posts = [], followers = 0) {
   const timestampOf = (post) => {
     const value = post?.timestamp ?? post?.takenAt ?? post?.taken_at ?? post?.date;
     const time = value == null ? NaN : new Date(value).getTime();
     return Number.isFinite(time) ? time : null;
   };
-  const rows = posts.filter(Boolean).map((post) => ({ post, time: timestampOf(post) }));
+  const rows = posts.filter((post) => post && !isInstagramFailure(post)).map((post) => ({ post, time: timestampOf(post) }));
   const datedRows = rows.filter((row) => row.time != null).sort((a, b) => a.time - b.time);
   const rawRows = rows.map((row) => row.post);
-  const likes = rawRows.map((p) => Number(p.likesCount ?? p.likes ?? 0));
-  const comments = rawRows.map((p) => Number(p.commentsCount ?? p.comments ?? 0));
-  const views = rawRows.map((p) => Number(p.videoViewCount ?? p.videoPlayCount ?? p.views ?? 0));
-  const avg = (values) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
-  const typeOf = (p) => String(p.type || p.mediaType || '').toLowerCase().includes('carousel') ? 'carousels' : String(p.type || p.mediaType || '').toLowerCase().includes('video') || p.isVideo ? 'videos' : 'photos';
+  const likes = rawRows.map(postLikes).filter((value) => value != null);
+  const comments = rawRows.map(postComments).filter((value) => value != null);
+  const views = rawRows.map((p) => count(p.videoViewCount ?? p.videoPlayCount ?? p.views)).filter((value) => value > 0);
+  const avg = (values) => values.length ? Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(1)) : null;
+  const typeOf = (p) => {
+    const type = String(p.type || p.mediaType || '');
+    // Instagram's own name for a carousel is "Sidecar".
+    return /sidecar|carousel|album/i.test(type) ? 'carousels' : /video|reel/i.test(type) || p.isVideo ? 'videos' : 'photos';
+  };
   const counts = rawRows.reduce((acc, p) => { acc[typeOf(p)] += 1; return acc; }, { photos: 0, videos: 0, carousels: 0 });
-  const percent = (count) => rawRows.length ? Number(((count / rawRows.length) * 100).toFixed(1)) : 0;
-  const distribution = Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, percent(value)]));
-  const engagementRate = followers && rawRows.length ? ((avg(likes) + avg(comments)) / followers) * 100 : null;
-  const scored = [...rawRows].sort((a, b) => {
-    const score = (p) => Number(p.likesCount ?? p.likes ?? 0) + (2 * Number(p.commentsCount ?? p.comments ?? 0));
-    return score(b) - score(a);
-  });
+  const percent = (value) => Number(((value / rawRows.length) * 100).toFixed(1));
+  const distribution = rawRows.length ? Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, percent(value)])) : {};
+  const medianLikes = median(likes);
+  const medianComments = median(comments);
+  // One viral post should not decide the rate, so use medians.
+  const engagementRate = followers && medianLikes != null ? ((medianLikes + (medianComments ?? 0)) / followers) * 100 : null;
+  const score = (p) => (postLikes(p) ?? 0) + (2 * (postComments(p) ?? 0));
+  const scored = [...rawRows].sort((a, b) => score(b) - score(a));
   const oldest = datedRows[0]?.post;
   const newest = datedRows.at(-1)?.post;
   return {
@@ -172,9 +197,12 @@ export function summarizeInstagramPosts(posts = [], followers = 0) {
     firstPost: null,
     firstPostStatus: 'not_collected',
     averageLikes: avg(likes), averageComments: avg(comments), averageViews: avg(views),
+    medianLikes, medianComments, medianViews: median(views),
+    hiddenLikePosts: rawRows.filter((post) => postLikes(post) == null).length,
+    engagementMethod: ENGAGEMENT_METHOD,
     engagementRate: engagementRate == null ? null : Number(engagementRate.toFixed(2)),
     mediaDistribution: distribution,
-    mediaCounts: counts,
+    mediaCounts: rawRows.length ? counts : {},
     bestPost: scored[0] || null,
     source: 'apify_sample',
   };
@@ -185,14 +213,16 @@ export function summarizeInstagramPosts(posts = [], followers = 0) {
  */
 export function normalizeProfile(rawProfile) {
   if (!rawProfile) return null;
+  // A failed or restricted profile has unknown counts, not zero.
+  const missing = isInstagramFailure(rawProfile) ? null : 0;
   return {
     ...rawProfile, raw: rawProfile,
     username: rawProfile.username || rawProfile.handle || '',
     fullName: rawProfile.fullName || rawProfile.name || '',
     biography: rawProfile.biography || rawProfile.bio || '',
-    followersCount: rawProfile.followersCount ?? rawProfile.followers ?? 0,
-    followingCount: rawProfile.followingCount ?? rawProfile.following ?? 0,
-    postsCount: rawProfile.postsCount ?? rawProfile.posts ?? 0,
+    followersCount: rawProfile.followersCount ?? rawProfile.followers ?? missing,
+    followingCount: rawProfile.followingCount ?? rawProfile.following ?? missing,
+    postsCount: rawProfile.postsCount ?? rawProfile.posts ?? missing,
     isVerified: rawProfile.verified ?? rawProfile.isVerified ?? false,
     profilePicUrl: rawProfile.profilePicUrl || rawProfile.profilePicture || '',
     externalUrl: rawProfile.externalUrl || rawProfile.website || '',
@@ -215,7 +245,7 @@ export function estimateEngagementRate(profile) {
 export function postOwnerHandle(post) {
   const explicit = post?.ownerUsername || post?.username || post?.owner?.username;
   if (explicit) return normalizeInstagramHandle(explicit).toLowerCase();
-  const candidate = normalizeInstagramHandle(post?.profileUrl || post?.inputUrl || '').toLowerCase();
+  const candidate = normalizeInstagramHandle(post?.profileUrl || post?.inputUrl || post?.url || '').toLowerCase();
   return ['p', 'reel', 'reels', 'tv', 'explore'].includes(candidate) ? '' : candidate;
 }
 
@@ -229,7 +259,7 @@ export async function importLegacyInstagram(profiles, posts, handles) {
     ];
     for (const [actorId, input, legacyItems] of resources) {
       if (!legacyItems.length) continue;
-      const response = await fetch('/api/apify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actorId, input, legacyItems }) });
+      const response = await reportFetch('/api/apify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actorId, input, legacyItems }) });
       if (!response.ok) throw new Error('انتقال داده قبلی به مخزن دائمی ناموفق بود؛ دریافت پولی جدید انجام نشد.');
     }
   }

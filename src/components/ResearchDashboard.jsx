@@ -1,3 +1,4 @@
+import { marketContext } from '../utils/marketReferences.js';
 import { reportPositioningMaps, layoutPositioningMarkers } from '../utils/positioningMaps.js';
 import { formatScore100 } from '../utils/scoreDisplay.js';
 import { completeCpmEstimates } from '../utils/cpmEstimates.js';
@@ -26,6 +27,7 @@ import {
 } from 'recharts';
 import { generatePresentationPlan } from '../utils/ai.js';
 import { downloadInteroperableReport } from '../utils/projects.js';
+import SeoSection from './SeoSection.jsx';
 import './cpm.css';
 import './presentation.css';
 import { useLanguage } from '../i18n.jsx';
@@ -34,6 +36,7 @@ const TABS = [
   ['industry', 'صنعت و بازار'],
   ['directory', 'رقبا در یک نگاه'],
   ['competitors', 'پرونده رقبا'],
+  ['seo', 'سئو'],
   ['comparison', 'تحلیل تطبیقی'],
   ['swot', 'SWOT'],
   ['cpm', 'CPM مفصل'],
@@ -203,6 +206,41 @@ function PercentBar({ label, value }) {
   );
 }
 
+function MarketFacts({ data, target }) {
+  const stored = data.marketContext;
+  // Reports saved before this panel existed use the same checked references.
+  const context = arr(stored?.facts).length ? stored : marketContext(target || data._project?.target || {});
+  if (!context.facts.length && !stored) return null;
+  return (
+    <Panel className="rd-span-2" kicker="MARKET SIZE · PUBLISHED DATA" title="اندازه مخاطب و معیارهای بازار">
+      {context.facts.length > 0 && (
+        <dl className="rd-dl">
+          {context.facts.map((fact) => (
+            <div key={fact.id}>
+              <dt>
+                {fact.label}
+                <small className="rd-fact-source">
+                  <Link href={fact.sourceUrl}>{fact.sourceName}، {fact.year.toLocaleString('fa-IR', { useGrouping: false })}</Link>
+                </small>
+              </dt>
+              <dd>
+                {fact.value.toLocaleString('fa-IR')} {fact.unit}
+                {fact.margin ? <small> (±{fact.margin.toLocaleString('fa-IR')})</small> : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="rd-empty">{context.note} {context.reason}</p>
+    </Panel>
+  );
+}
+function websiteNote(collection) {
+  if (collection?.status === 'web_archive') return `وب‌سایت هنگام بررسی در دسترس نبود؛ متن از نسخه آرشیوی ${date(collection.archivedAt)} خوانده شد و بررسی فنی انجام نشد.`;
+  if (collection?.status === 'site_error') return `وب‌سایت هنگام بررسی باز نشد${collection.httpStatus ? ` (کد خطا: ${collection.httpStatus})` : ''}؛ به همین دلیل ارزیابی نشده است.`;
+  return '';
+}
+
 function Industry({ data, target }) {
   const intel = target?.industryIntelligence;
   return (
@@ -218,6 +256,7 @@ function Industry({ data, target }) {
           <p className="rd-narrative">{intel.industryDefinition}</p>
         )}
       </Panel>
+      <MarketFacts data={data} target={target} />
       <Panel kicker="MARKET SEGMENTS" title="بخش‌های اصلی بازار">
         <div className="rd-segments">
           {arr(intel?.subindustries).map((x, i) => (
@@ -293,6 +332,9 @@ function Directory({ data }) {
                     href={`https://instagram.com/${String(c.instagramHandle || '').replace('@', '')}`}>
                     {c.instagramHandle || '—'}
                   </Link>
+                  {c.instagramAnalytics?.collection?.message && c.instagramHandle && (
+                    <small className="rd-ig-label">{c.instagramAnalytics.collection.label}</small>
+                  )}
                 </td>
                 <td>
                   <Link href={c.website}>{c.website || '—'}</Link>
@@ -416,6 +458,15 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           </ul>
         </Panel>
         <Panel kicker="INSTAGRAM SNAPSHOT · APIFY" title="شاخص‌های قطعی نمونه">
+          {ig.collection?.message && (
+            <div className="rd-ig-reason" role="note">
+              <b>چرا داده پست‌های اینستاگرام موجود نیست؟ {ig.collection.label}</b>
+              <p>{ig.collection.message}</p>
+              {ig.collection.sourceMessage && (
+                <p>پیام دریافت‌شده: <q dir="ltr">{ig.collection.sourceMessage}</q></p>
+              )}
+            </div>
+          )}
           <dl className="rd-dl">
             <div>
               <dt>اولین پست کل پیج</dt>
@@ -447,17 +498,31 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
                 {ig.engagementRate == null ? 'نامشخص' : `${ig.engagementRate}%`}
               </dd>
             </div>
+            {ig.medianLikes != null && (
+              <div>
+                <dt>میانه لایک و نظر هر پست</dt>
+                <dd>{n(ig.medianLikes)} / {n(ig.medianComments)}</dd>
+              </div>
+            )}
+            {ig.hiddenLikePosts > 0 && (
+              <div>
+                <dt>پست با لایک پنهان</dt>
+                <dd>{ig.hiddenLikePosts}</dd>
+              </div>
+            )}
           </dl>
-          <p className="rd-empty">
-            تاریخ قدیمی‌ترین پست نمونه، تاریخ ایجاد یا اولین پست پیج نیست.
-          </p>
+          {!ig.collection?.message && (
+            <p className="rd-empty">
+              تاریخ قدیمی‌ترین پست نمونه، تاریخ ایجاد یا اولین پست پیج نیست.
+            </p>
+          )}
         </Panel>
         <Panel
           className="rd-span-2"
           kicker="CONTENT AUDIT · SAMPLE"
           title="تحلیل محتوای Instagram">
           <div className="rd-analysis">
-            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
+            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
               <div key={key}>
                 <b>{LABELS[key] || key}</b>
                 <p>{value}</p>
@@ -482,6 +547,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           className="rd-span-2"
           kicker="WEBSITE AUDIT"
           title="تحلیل Website">
+          {websiteNote(web.collection) && <p className="rd-ig-reason">{websiteNote(web.collection)}</p>}
           <div className="rd-web">
             <div>
               <span>UX</span>
@@ -1103,9 +1169,10 @@ function AudienceTopics({
   readOnly,
 }) {
   const topics = arr(data.audienceTopics);
+  const linkedTopics = topics.filter((item) => arr(item.platformSignals).some((signal) => signal.sourceUrl)).length;
   return (
     <Panel
-      kicker="EVERGREEN DEMAND · 50 TOPICS"
+      kicker={`EVERGREEN DEMAND · ${topics.length} TOPICS`}
       title="موضوعات پرتکرار و دغدغه‌محور مخاطب"
       info="Observed یعنی در داده‌های همین تحقیق شاهد مستقیم وجود دارد؛ Hypothesis باید اعتبارسنجی شود.">
       <div className="rd-topic-ai">
@@ -1145,9 +1212,10 @@ function AudienceTopics({
       </div>
       <div className="rd-topic-toolbar">
         <p className="rd-lead">
-          این فهرست درباره موضوع محتواست، نه قالب، هوک یا شیوه اجرا. اولویت هر
-          مورد از نشانه‌های تقاضای جست‌وجو، تکرار سؤال و استقبال موضوع‌محور
-          ساخته شده است.
+          این فهرست درباره موضوع محتواست، نه قالب، هوک یا شیوه اجرا.{' '}
+          {linkedTopics.toLocaleString('fa-IR')} مورد از {topics.length.toLocaleString('fa-IR')} موضوع
+          به یک محتوای واقعی در همین تحقیق وصل است؛ بقیه فرضیه‌اند و باید
+          بررسی شوند.
         </p>
         {!readOnly && (
           <button
@@ -1268,6 +1336,7 @@ export default function ResearchDashboard({
   onReset,
   presentationAi,
   onRefreshTopics,
+  onRefreshSeo,
   onSaveAnalysis,
   readOnly = false,
   activeTab,
@@ -1330,7 +1399,7 @@ export default function ResearchDashboard({
         },
       };
       await onRefreshTopics(setTopicsProgress, runtime);
-      setTopicsProgress('۵۰ موضوع ساخته و در همین پروژه ذخیره شد.');
+      setTopicsProgress('موضوع‌ها ساخته و در همین پروژه ذخیره شد.');
     } catch (error) {
       setTopicsError(error.message || 'به‌روزرسانی موضوعات ناموفق بود.');
     } finally {
@@ -1364,6 +1433,7 @@ export default function ResearchDashboard({
           )}
         </>
       ),
+      seo: <SeoSection seo={data.seoAudit} onRefresh={readOnly ? null : onRefreshSeo} />,
       comparison: <Comparison data={data} />,
       swot: <Swot data={data} />,
       topics: (
@@ -1409,6 +1479,7 @@ export default function ResearchDashboard({
       topicsModels,
       topicsModelsLoading,
       readOnly,
+      onRefreshSeo,
     ],
   );
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { startWorker } from './worker.mjs';
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -11,6 +12,7 @@ if (!/^[a-f0-9]{64}$/i.test(process.env.APP_ENCRYPTION_KEY || '')) throw new Err
 const dev = process.argv.includes('--dev');
 const db = await database();
 await bootstrap(db);
+const stopWorker = startWorker(db);
 const vite = dev ? await (await import('vite')).createServer({ server: { middlewareMode: true }, appType: 'spa' }) : null;
 const root = resolve('dist');
 const mime = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css', '.svg':'image/svg+xml', '.png':'image/png', '.ico':'image/x-icon', '.woff2':'font/woff2' };
@@ -50,4 +52,4 @@ const server = http.createServer(async (req, res) => {
 });
 const port = Number(process.env.PORT || 5173);
 server.listen(port, '0.0.0.0', () => console.log(`Market Research listening on ${port}`));
-for (const signal of ['SIGTERM','SIGINT']) process.on(signal, () => server.close(async () => { await vite?.close(); await closeDatabase(); process.exit(0); }));
+for (const signal of ['SIGTERM','SIGINT']) process.on(signal, () => { stopWorker(); server.close(async () => { await vite?.close(); await closeDatabase(); process.exit(0); }); });

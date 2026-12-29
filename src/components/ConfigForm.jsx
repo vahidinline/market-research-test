@@ -176,7 +176,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
     const refresh = async () => {
       if (inFlight) return;
       inFlight = true;
-      setProjectsLoading(true);
+
       setProjectsError('');
       try {
         const items = await listProjects();
@@ -189,8 +189,9 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
       }
     };
     refresh();
+    const timer=setInterval(()=>{if(!document.hidden)refresh()},15000);
     window.addEventListener('focus', refresh);
-    return () => { active = false; window.removeEventListener('focus', refresh); };
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [projectsRetry]);
   const removeSavedProject = async (id) => {
     await deleteProject(id);
@@ -477,11 +478,11 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                   <header className="project-item-head">
                     <button type="button" className="project-open" disabled={Boolean(openingProject)} onClick={() => openProject(p.id)}>
                       <span className="project-mark">{(p.name || 'پ').slice(0, 1)}</span>
-                      <span><b>{openingProject === p.id ? 'در حال بازیابی و ادامه…' : p.name}{p.snapshot?._draft ? ' · پیش‌نویس — ادامه' : ''}</b><small>{p.snapshot?._draft?.error ? 'تحلیل متوقف شده · قابل ادامه' : p.industry || 'بدون دسته‌بندی'} · {p.updated_at ? new Date(p.updated_at).toLocaleDateString('fa-IR') : 'تاریخ نامشخص'}</small></span>
+                      <span><b>{openingProject === p.id ? 'در حال بازیابی و ادامه…' : p.name}{p.job ? ' · '+({queued:'در صف',running:'در حال اجرا',approval:'منتظر تأیید معیارها',paused:'متوقف شده — ادامه',done:'آماده مشاهده'}[p.job.state]||'') : p.snapshot?._draft ? ' · پیش‌نویس — ادامه' : ''}</b><small>{p.snapshot?._draft?.error ? 'تحلیل متوقف شده · قابل ادامه' : p.industry || 'بدون دسته‌بندی'} · {p.updated_at ? new Date(p.updated_at).toLocaleDateString('fa-IR') : 'تاریخ نامشخص'}</small></span>
                     </button>
                     {pendingDelete === p.id ? (
                       <div className="project-delete-confirm"><span>حذف شود؟</span><button type="button" onClick={() => removeSavedProject(p.id)}>بله، حذف</button><button type="button" onClick={() => setPendingDelete(null)}>انصراف</button></div>
-                    ) : <button type="button" className="project-delete" onClick={() => setPendingDelete(p.id)} aria-label={`حذف ${p.name}`}><Trash2 size={16} /></button>}
+                    ) : <button type="button" disabled={['queued','running'].includes(p.job?.state)} className="project-delete" onClick={() => setPendingDelete(p.id)} aria-label={`حذف ${p.name}`}><Trash2 size={16} /></button>}
                   </header>
                   {!p.snapshot?._draft && <section className="project-invitation" aria-label={`دعوت کارفرما برای ${p.name}`}>
                     <div className="project-invitation-copy"><Mail size={16} /><span><b>دسترسی کارفرما</b><small>{hasSentInvite ? `دعوت برای ${ownerName} در ${new Date(invitation.lastSentAt).toLocaleDateString('fa-IR')} ارسال شده است.` : 'نام و ایمیل کارفرما را ثبت کنید، سپس لینک اختصاصی را ارسال کنید.'}</small></span></div>
@@ -707,7 +708,7 @@ export default function ConfigForm({ onSubmit, loading, onLoadProject, onSaveDra
                 onChange={(e) =>
                   setTarget({ ...target, location: e.target.value })
                 }
-                placeholder="مثال: ایران، تهران یا منطقه خاورمیانه"
+                placeholder="مثال: آمریکا، هیوستون؛ یا ایران، تهران"
                 className="w-full bg-slate-900/60 border border-slate-600 text-white rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 placeholder-slate-500 transition-colors"
               />
               <p className="text-slate-500 text-xs mt-2">

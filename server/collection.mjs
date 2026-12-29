@@ -5,7 +5,7 @@ const DAY = 86400000;
 function actorAllowed(actor) {
   let adapters = {};
   try { adapters = JSON.parse(process.env.APIFY_PLATFORM_ADAPTERS || '{}'); } catch {}
-  const list = ['apify/instagram-profile-scraper', 'apify/instagram-scraper', 'apify/instagram-search-scraper', 'compass/google-maps-extractor', process.env.APIFY_WEBSITE_ACTOR || 'apify/website-content-crawler',
+  const list = ['apify/instagram-profile-scraper', 'apify/instagram-scraper', 'apify/instagram-search-scraper', 'compass/google-maps-extractor', 'apify/google-search-scraper', process.env.APIFY_WEBSITE_ACTOR || 'apify/website-content-crawler',
     ...Object.values(adapters).map(x => x.actorId).filter(Boolean),
     ...(process.env.APIFY_ALLOWED_ACTORS || '').split(',').map(x => x.trim()).filter(Boolean)];
   return list.map(x => x.replace('~','/')).includes(String(actor).replace('~','/'));

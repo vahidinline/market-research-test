@@ -1,4 +1,5 @@
 import { measuredWebsiteScore } from './websiteScoring.js';
+import { measuredEngagementScore } from './engagementScoring.js';
 import { fixedDigitalCriterion, isFixedDigitalGroup, needsVisualReview, VISUAL_REVIEW_NOTICE } from './socialCriteria.js';
 import { validateIndicatorEvidence } from './researchEvidence.js';
 const round = (value) => Number(Number(value).toFixed(4));
@@ -137,7 +138,9 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
           if (!needsVisualReview(criterion) && !(criterion.id in suppliedCriteria)) throw new Error(`معیار ${criterion.label} برای ${identity.name} در خروجی وجود ندارد.`);
         }
         const measured = factor.id === 'website' && factor.auditScoringVersion === 2 && identity.websiteEvidence
-          ? measuredWebsiteScore(criterion, identity.websiteEvidence) : undefined;
+          ? measuredWebsiteScore(criterion, identity.websiteEvidence)
+          : factor.id === 'social' && factor.engagementScoringVersion === 1 && identity.websiteEvidence
+            ? measuredEngagementScore(criterion, identity.websiteEvidence) : undefined;
         const supplied = measured || suppliedCriteria[criterion.id] || {};
         // A missing website is an observed zero, not missing data. Keeping it
         // as null causes the website factor to become null and positioning maps

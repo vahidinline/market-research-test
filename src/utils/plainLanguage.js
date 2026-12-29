@@ -24,6 +24,16 @@ export function simplifyLabels(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, prose.has(key) && typeof item === 'string' ? plainText(item) : simplifyLabels(item)]));
 }
 
+// Models copy evidence IDs such as «(e1، e14)» or [b2:e3] into sentences. The
+// report keeps its references separately, so readers should not see the codes.
+const citation = /\s*[([]\s*(?:(?:b\d+|market):)?e\d+(?:\s*(?:[,،;؛]|و|and)\s*(?:(?:b\d+|market):)?e\d+)*\s*[)\]]/gi;
+export function stripCitations(value) {
+  if (typeof value === 'string') return value.replace(citation, '');
+  if (Array.isArray(value)) return value.map(stripCitations);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, stripCitations(item)]));
+}
+
 export const EDITORIAL_RULES = `${PLAIN_LANGUAGE_RULES}\nYou are a Persian business-report editor. Explain observations directly, without academic or legalistic wording. Example: «این صفحه ۹۲۶ دنبال‌کننده دارد. تعداد دنبال‌کننده به‌تنهایی کیفیت محتوا را نشان نمی‌دهد.» Avoid «احراز»، «گزاره»، «ادعاشده»، «تبیین» and «شناسه شواهد ارائه نشده». Preserve uncertainty: announced services are not verified results. Never turn missing information into a negative finding. Do not add recommendations unless editing an existing recommendation.`;
 const digits = text => String(text).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replaceAll('٫', '.').replaceAll('٬', ',');
 export const numbersIn = text => (digits(text).match(/\d+(?:[.,]\d+)*/g) || []).map(number => number.replaceAll(',', ''));
