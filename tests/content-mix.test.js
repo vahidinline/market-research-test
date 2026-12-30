@@ -5,7 +5,7 @@ import { calculateCpmRow } from '../src/utils/cpm.js';
 
 const topics = Array.from({ length: 8 }, (_, i) => `موضوع ${i + 1}`);
 const criterion = { id: 'content_pillars', label: 'ستون‌ها', weight: 1, scoring: { type: 'range', min: 0, max: 3, normalization: 'min-max' } };
-const review = posts => ({ name: 'A', instagramHandle: 'a', posts: posts.map(([format, goal, topic], i) => ({ url: `https://www.instagram.com/p/${i}/`, format, goal, topic })) });
+const review = posts => ({ name: 'A', instagramHandle: 'a', posts: posts.map(([format, goal, topic], i) => ({ url: `https://www.instagram.com/p/${i}/`, format, goals: goal === 'other' ? [] : [goal], topic })) });
 const mix = { version: 1, topics };
 const repeat = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 
@@ -22,9 +22,9 @@ test('a single stray post does not count as variety', () => {
 test('labels must cover every post and stay inside the shared lists', () => {
   const business = { name: 'A', instagramHandle: 'a', instagramPosts: [{ caption: 'x', type: 'Sidecar', url: 'u1' }, { caption: 'y', type: 'Video', url: 'u2' }, { error: 'blocked' }] };
   assert.equal(mixPosts(business).length, 2);
-  assert.deepEqual(readLabels({ posts: [{ n: 1, goal: 'sales', topic: 2 }, { n: 2, goal: 'other', topic: null }] }, business, topics).posts.map(p => p.format), ['carousels', 'videos']);
-  assert.throws(() => readLabels({ posts: [{ n: 1, goal: 'sales', topic: 2 }] }, business, topics));
-  assert.throws(() => readLabels({ posts: [{ n: 1, goal: 'sales', topic: 9 }, { n: 2, goal: 'other', topic: null }] }, business, topics));
+  assert.deepEqual(readLabels({ posts: [{ n: 1, sales: true, engagement: true, branding: false, topic: 2 }, { n: 2, sales: false, engagement: false, branding: false, topic: null }] }, business, topics).posts.map(p => p.format), ['carousels', 'videos']);
+  assert.throws(() => readLabels({ posts: [{ n: 1, sales: true, engagement: true, branding: false, topic: 2 }] }, business, topics));
+  assert.throws(() => readLabels({ posts: [{ n: 1, sales: true, engagement: true, branding: false, topic: 9 }, { n: 2, sales: false, engagement: false, branding: false, topic: null }] }, business, topics));
   assert.throws(() => readTopics({ topics: ['a', 'a'] }));
 });
 test('the counted score replaces the model score only when the review exists', () => {
