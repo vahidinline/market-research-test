@@ -80,7 +80,7 @@ const waveLine = (t: number, amp: number, y = MID): Pt[] => {
 };
 
 /* ---------- signature ---------- */
-const SIG: Pt[] = (() => {
+export const SIG: Pt[] = (() => {
   const key: Pt[] = [
     [190, 960], [250, 800], [330, 660], [365, 700], [320, 880], [290, 1050], [255, 1120], [215, 1060], [300, 930],
     [400, 880], [440, 920], [400, 970], [380, 920], [450, 870], [490, 950], [520, 880], [550, 950], [585, 870],
@@ -437,4 +437,43 @@ export const paint = (c: Ctx, t: number) => {
     c.fillRect(0, 0, W, H);
   } else if (t < 55.4) drawRecap(c, t);
   else stroke(c, waveLine(t, 5), "#fff", 5);
+};
+
+/* ---------- cover: one line becomes three signatures ---------- */
+export const paintCover = (c: Ctx) => {
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.fillStyle = "#07080f";
+  c.fillRect(0, 0, W, H);
+  const glow = (x: number, color: string) => {
+    const g = c.createRadialGradient(x, 1130, 10, x, 1130, 430);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "transparent");
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  };
+  glow(205, "rgba(170,110,20,0.42)");
+  glow(540, "rgba(170,30,24,0.5)");
+  glow(875, "rgba(30,100,180,0.45)");
+  const base = 1270;
+  const k = 0.37;
+  c.save();
+  c.translate(205 - CX * k, base - 1190 * k);
+  c.scale(k, k);
+  CATH.forEach((s) => stroke(c, s, GOLD, 9, 1));
+  c.restore();
+  stroke(c, [[0, base], [370, base]], GOLD, 7);
+  for (let l = 0; l < 5; l++) {
+    const pts: Pt[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const x = i / 80;
+      const e = Math.pow(Math.sin(x * Math.PI), 1.3);
+      pts.push([370 + x * 340, base - e * (l * 26 + (230 - l * 22) * Math.pow(Math.abs(Math.sin(x * 9.4 + l * 0.8)), 3))]);
+    }
+    stroke(c, pts, l % 2 ? "#5b7dff" : RED, l ? 5 : 7, 1);
+  }
+  stroke(c, [[710, base], [W, base]], ICE, 7);
+  [28, 62, 98, 134].forEach((r, i) =>
+    stroke(c, Array.from({ length: 65 }, (_, j): Pt => [875 + Math.cos((j / 64) * 6.2832) * r, 1115 + Math.sin((j / 64) * 6.2832) * r]), i % 2 ? WARM : ICE, 7 - i, 1),
+  );
+  dot(c, 875, 1115, 15, "#ffe2bd");
 };

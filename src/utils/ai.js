@@ -10,7 +10,7 @@ import { generateFactorOverviews } from './factorOverviews.js';
  */
 import { calculateCpmRow, validateCpmModel, cpmSensitivity } from './cpm.js';
 import { logAi } from './aiLogs.js';
-import { failedSiteReview } from './website.js';
+import { unavailableSiteReview } from './website.js';
 import { compactEvidence, compactInstagram } from './aiEvidence.js';
 import { seoDigest } from './seoAudit.js';
 import { layoutReviewFor } from './instagramLayout.js';
@@ -457,9 +457,10 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
     },
   });
   const evaluationTargets = [profilesData.target, ...profilesData.competitors];
+  const siteReviews = evaluationTargets.map(unavailableSiteReview);
   const cpmEvaluations = await mapConcurrent(evaluationTargets, 3, async (business, index) => {
     const evidence = businessEvidence(business);
-    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), websiteUrl: String(business.website || '').trim(), websiteReview: failedSiteReview(business), hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence, visualReview: layoutReviewFor(profilesData.layoutReviews, business)?.visualQuality };
+    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), websiteUrl: String(business.website || '').trim(), websiteReview: siteReviews[index], hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence, visualReview: layoutReviewFor(profilesData.layoutReviews, business)?.visualQuality };
     const factorScores = {};
     for (const factor of cpmModel.factors) {
       const unitModel = { ...cpmModel, factors: [factor] };
@@ -467,7 +468,7 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
         'Score only the supplied factor using direct supplied evidence. Preserve all IDs. Every non-null rawScore requires evidenceIds from this business and a short explanation. If evidence is absent use null. Each indicator is a competitive strength used to rank brands for a CPM and positioning map: weigh all the text and metrics together, including followers and publicSignals, and choose the level that places this brand correctly against the rubric. When this brand has reviewed pages or posts but none of them mentions the strength, its score is the lowest level, citing the items you reviewed: customers do not see that strength either. This overrides the general rule about missing evidence for indicators that text or metrics can answer. Use null only when the indicator needs images, videos or data that was not supplied, or when no page or post of this brand was collected. Read every evidence item, including later pages and post captions, before using null. Follow rubricLevels literally and choose the level whose description matches the cited text; use the full range and do not default to a middle level. In the explanation name the concrete service, price, condition or statement you found. Do not evaluate visual quality, video storytelling or actual service outcomes from text. Unknown website URL does not prove no website; use null. Keep the fixed visual criteria in the output with rawScore null and evidenceIds [] because no images or videos were supplied. Do not calculate final scores.',
         { factor, business: { name: business.name, website: business.website, instagram: business.instagramHandle }, evidence }, evaluationSchema(unitModel),
       ), value => { calculateCpmRow(unitModel, value?.evaluation || value, identity); return value; });
-      Object.assign(factorScores, scoreSilenceAsZero(factor, (evaluated.evaluation || evaluated).factorScores, evidence, { siteFailed: Boolean(identity.websiteReview) }));
+      Object.assign(factorScores, scoreSilenceAsZero(factor, (evaluated.evaluation || evaluated).factorScores, evidence, { siteStatus: identity.websiteReview?.status }));
     }
     return calculateCpmRow(cpmModel, { factorScores }, identity);
   });
@@ -486,7 +487,7 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
     verified: Boolean(profilesData.competitors.find((business) => business.name === item.name)?.instagramData?.isVerified),
     overallScore: item.overallScore,
   }));
-  const report = { ...overview, researchEvidence: [...researchEvidence, ...marketEvidence(overview.marketContext)], researchMethodology: overview.researchMethodology, industryOverview: target.industryBriefing ? `${target.industryBriefing}\n\nتحلیل تکمیلی بر اساس داده‌های گزارش:\n${overview.industryOverview || ''}` : overview.industryOverview, competitorList, targetAnalysis, competitorAnalysis, cpmModel, cpmEvaluations, cpmSensitivity: cpmSensitivity(cpmModel, cpmEvaluations), factorOverviews: factorOverviews.factorOverviews || factorOverviews, factorOverviewSources: factorOverviews.factorOverviewSources, ...(profilesData.seoAudit ? { seoAudit: profilesData.seoAudit } : {}), audienceTopics, ...strategy };
+  const report = { ...overview, researchEvidence: [...researchEvidence, ...marketEvidence(overview.marketContext)], researchMethodology: overview.researchMethodology, industryOverview: target.industryBriefing ? `${target.industryBriefing}\n\nتحلیل تکمیلی بر اساس داده‌های گزارش:\n${overview.industryOverview || ''}` : overview.industryOverview, competitorList, targetAnalysis, competitorAnalysis, cpmModel, cpmEvaluations, websitePresenceReviews: siteReviews.filter(Boolean), cpmSensitivity: cpmSensitivity(cpmModel, cpmEvaluations), factorOverviews: factorOverviews.factorOverviews || factorOverviews, factorOverviewSources: factorOverviews.factorOverviewSources, ...(profilesData.seoAudit ? { seoAudit: profilesData.seoAudit } : {}), audienceTopics, ...strategy };
   onProgress('بازنویسی متن گزارش با حفظ داده‌ها و بررسی معنی...');
   return editReportProse(report, { run, config, language: target.outputLanguage });
 }

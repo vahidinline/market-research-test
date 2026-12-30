@@ -1,4 +1,4 @@
-// Usage: node narration/mix.mjs [voiceDir] [output]
+// Usage: node narration/mix.mjs [voiceDir] [output] [linesFile] [video] [seconds]
 // voiceDir holds 01.m4a ... 13.m4a (any audio format), or one full-length take named full.*
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -8,8 +8,9 @@ import path from "node:path";
 const here = import.meta.dirname;
 const dir = process.argv[2] ?? path.join(here, "voice");
 const output = process.argv[3] ?? path.join(here, "../out/invisible-signature-narrated.mp4");
-const video = path.join(here, "../out/invisible-signature.mp4");
-const lines = JSON.parse(readFileSync(path.join(here, "lines.json"), "utf8"));
+const video = process.argv[5] ?? path.join(here, "../out/invisible-signature.mp4");
+const total = Number(process.argv[6] ?? 60);
+const lines = JSON.parse(readFileSync(process.argv[4] ?? path.join(here, "lines.json"), "utf8"));
 const audio = readdirSync(dir).filter((f) => /\.(m4a|mp3|wav|aac|aiff?|ogg|opus|flac|mp4|mov)$/i.test(f));
 const find = (name) => audio.find((f) => path.parse(f).name === name);
 if (!existsSync(video)) throw new Error(`Missing ${video}: render the video first`);
@@ -26,14 +27,14 @@ const decode = (file, af) => execFileSync("ffmpeg", ["-v", "error", "-i", file, 
 const full = find("full");
 if (full) {
   inputs.push("-i", path.join(dir, full));
-  filters.push(`[1:a]${clean},${level},apad,atrim=0:60[voice]`);
+  filters.push(`[1:a]${clean},${level},apad,atrim=0:${total}[voice]`);
   console.log(`Using one full take: ${full}`);
 } else {
   const missing = lines.filter((l) => !find(l.n)).map((l) => l.n);
   if (missing.length === lines.length) throw new Error(`No recordings (01..13 or full) in ${dir}`);
   if (missing.length) console.warn(`Missing lines, left silent: ${missing.join(", ")}`);
-  // Lines are placed sample-accurately on one 60 s track
-  const track = Buffer.alloc(60 * 48000 * 2);
+  // Lines are placed sample-accurately on one track
+  const track = Buffer.alloc(total * 48000 * 2);
   for (const l of lines.filter((x) => find(x.n))) {
     const file = path.join(dir, find(l.n));
 const pcm = decode(file, `${clean},${trim}`);
@@ -42,7 +43,7 @@ const pcm = decode(file, `${clean},${trim}`);
     const slot = l.to - l.from;
     const tempo = Math.min(1.15, Math.max(1, dur / slot));
     const end = l.from + dur / tempo;
-    const next = lines[lines.indexOf(l) + 1]?.from ?? 59.5;
+    const next = lines[lines.indexOf(l) + 1]?.from ?? total - 0.5;
     console.log(`${l.n}: ${dur.toFixed(1)}s for a ${slot.toFixed(1)}s slot${tempo > 1 ? `, sped up x${tempo.toFixed(2)}` : ""}${end > next ? "  << OVERLAPS the next line, please re-record it shorter" : ""}`);
     const clip = decode(file, `${clean},${trim},atempo=${tempo},${level}`);
     const at = Math.round(l.from * 48000);
@@ -65,6 +66,6 @@ filters.push(
   "[duck][wide]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.84:level=false[out]",
 );
 const r = spawnSync("ffmpeg", ["-y", "-v", "error", "-i", video, ...inputs, "-filter_complex", filters.join(";"),
-  "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-t", "60", "-movflags", "+faststart", output], { stdio: "inherit" });
+  "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-t", String(total), "-movflags", "+faststart", output], { stdio: "inherit" });
 if (r.status) process.exit(r.status);
 console.log(`Done: ${output}`);

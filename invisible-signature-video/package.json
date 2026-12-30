@@ -14,11 +14,13 @@
     "@remotion/media": "4.0.552",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.552"
+    "remotion": "4.0.552",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@remotion/eslint-config-flat": "4.0.552",
     "@types/react": "19.3.0",
+    "@types/three": "^0.188.0",
     "@types/web": "0.0.166",
     "eslint": "10.15.0",
     "prettier": "3.8.1",

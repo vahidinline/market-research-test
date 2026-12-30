@@ -241,7 +241,7 @@ function MarketFacts({ data, target }) {
 }
 function websiteNote(collection) {
   if (collection?.status === 'web_archive') return `وب‌سایت هنگام بررسی در دسترس نبود؛ متن از نسخه آرشیوی ${date(collection.archivedAt)} خوانده شد و بررسی فنی انجام نشد.`;
-  if (collection?.status === 'site_error') return `وب‌سایت هنگام بررسی باز نشد${collection.httpStatus ? ` (کد خطا: ${collection.httpStatus})` : ''}؛ به همین دلیل ارزیابی نشده است.`;
+  if (collection?.status === 'site_error') return `وب‌سایت هنگام بررسی باز نشد${collection.httpStatus ? ` (کد خطا: ${collection.httpStatus})` : ''}؛ به همین دلیل محتوای آن بررسی نشده است.`;
   return '';
 }
 

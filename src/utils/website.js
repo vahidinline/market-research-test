@@ -80,6 +80,14 @@ export function failedSiteReview(business = {}) {
     note: `سایت در ${data.attempts === 2 ? 'دو' : data.attempts} بار تلاش باز نشد${data.status ? ` (کد ${data.status})` : ''}؛ نمره صفر.` };
 }
 
+/** Zero-score decision for a brand that has no working site to compare. */
+export function unavailableSiteReview(business = {}) {
+  if (String(business.website || '').trim()) return failedSiteReview(business);
+  const handle = String(business.instagramHandle || '').trim().replace(/^@/, '');
+  return { name: business.name, instagramHandle: business.instagramHandle, status: 'not_found', scorePolicy: 'zero', reviewedAt: new Date().toISOString(),
+    sources: [handle ? `https://www.instagram.com/${handle}/` : 'فهرست برندهای پروژه'], note: 'وب‌سایتی برای این برند ثبت نشده است؛ نمره صفر.' };
+}
+
 async function inspectOnce(url, options) {
   try {
     const response = await websiteRequest({ url, refresh: Boolean(options.refresh) });

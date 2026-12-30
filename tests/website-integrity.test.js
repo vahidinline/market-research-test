@@ -99,3 +99,19 @@ test('a site is tried twice; only a repeated failure becomes a zero that survive
  assert.equal(first.cpmMatrix.rows[0].factorScores.website.score,0);
  assert.equal(enforceReportIntegrity(first,{target:{name:'Brand',website:'https://down.test/'}}).cpmMatrix.rows[0].factorScores.website.score,0);
 });
+
+test('a brand without a site scores zero, until a site is added', async () => {
+ const { unavailableSiteReview } = await import('../src/utils/website.js');
+ const websiteModel={...model,factors:[{...model.factors[0],weight:1}]};
+ const review=unavailableSiteReview({name:'Brand',instagramHandle:'@brand'});
+ const report={researchMethodology:{},cpmModel:websiteModel,cpmEvaluations:[{}],websitePresenceReviews:[review]};
+ const score=(source)=>enforceReportIntegrity(report,{target:{name:'Brand',instagramHandle:'@brand',...source}});
+ const first=score({website:''});
+ assert.equal(first.cpmMatrix.rows[0].factorScores.website.score,0);
+ assert.match(first.targetAnalysis?.websiteAnalytics?.narrative||first.factorOverviews.website,/نمره صفر/);
+ assert.equal(score({website:'https://new.test/'}).cpmMatrix.rows[0].factorScores.website.score,null);
+ assert.equal(unavailableSiteReview({name:'Brand',website:'https://new.test/'}),undefined);
+ const broken=score({website:'https://new.test/',websiteData:{crawlStatus:'site_error',attempts:2,checkedAt:'2026-12-30'}});
+ assert.equal(broken.cpmMatrix.rows[0].factorScores.website.score,0);
+ assert.deepEqual(broken.websitePresenceReviews.map(item=>item.status),['inactive']);
+});

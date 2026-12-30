@@ -1,5 +1,6 @@
 // node --env-file=.env.elevenlabs narration/elevenlabs.mjs voices
 // node --env-file=.env.elevenlabs narration/elevenlabs.mjs speak <voiceId> [--only=01,07] [--force]
+// NARRATION_LINES=<json> and NARRATION_OUT=<dir> select another script and target folder
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 const key = process.env.ELEVENLABS_API_KEY?.trim();
@@ -18,9 +19,9 @@ if (cmd === "voices") {
     console.log(`${v.voice_id}  ${v.name} (${[v.category, v.labels?.gender, v.labels?.age].filter(Boolean).join(", ")})${fa}`);
   }
 } else if (cmd === "speak" && voice) {
-  const lines = JSON.parse(readFileSync(path.join(import.meta.dirname, "lines.json"), "utf8"));
+  const lines = JSON.parse(readFileSync(process.env.NARRATION_LINES ?? path.join(import.meta.dirname, "lines.json"), "utf8"));
   const only = flags.find((f) => f.startsWith("--only="))?.slice(7).split(",");
-  const dir = path.join(import.meta.dirname, "elevenlabs", voice.replace(/\W/g, ""));
+  const dir = process.env.NARRATION_OUT ?? path.join(import.meta.dirname, "elevenlabs", voice.replace(/\W/g, ""));
   mkdirSync(dir, { recursive: true });
   let used = 0;
   for (const l of lines) {

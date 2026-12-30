@@ -100,7 +100,8 @@ export function enforceReportIntegrity(analysis, profilesData) {
   };
   // Saved with the report, so the decision survives a reload without raw sources.
   for (const review of businesses.map(failedSiteReview).filter(Boolean)) {
-    if (!result.websitePresenceReviews?.some(item => sameBusiness(item, review))) result.websitePresenceReviews = [...(result.websitePresenceReviews || []), review];
+    const others = (result.websitePresenceReviews || []).filter(item => !(sameBusiness(item, review) && item.status === 'not_found'));
+    result.websitePresenceReviews = others.some(item => sameBusiness(item, review)) ? others : [...others, review];
   }
   result.targetAnalysis = result.targetAnalysis ? enrichAnalysis({ ...result.targetAnalysis, isTarget: true }) : null;
   result.competitorAnalysis = (result.competitorAnalysis || []).map(enrichAnalysis);

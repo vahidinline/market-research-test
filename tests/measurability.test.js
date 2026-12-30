@@ -95,7 +95,7 @@ test('a reviewed brand that never mentions a tested strength scores zero, an unc
   assert.equal(result.intro.rawScore, 0); assert.deepEqual(result.intro.evidenceIds, ['e1']);
   assert.equal(result.operator.rawScore, null); assert.equal(result.photo.rawScore, null);
   assert.equal(read(scoreSilenceAsZero(factor, scores, [{ id: 'e1', channel: 'instagram', excerpt: 'بیو' }])).intro.rawScore, null);
-  assert.equal(read(scoreSilenceAsZero(factor, scores, [{ id: 'e1', channel: 'instagram', excerpt: 'بیو' }], { siteFailed: true })).intro.rawScore, 0);
+  assert.equal(read(scoreSilenceAsZero(factor, scores, [{ id: 'e1', channel: 'instagram', excerpt: 'بیو' }], { siteStatus: 'inactive' })).intro.rawScore, 0);
   assert.equal(read(scores).intro.rawScore, null);
 });
 

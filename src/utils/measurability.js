@@ -113,17 +113,17 @@ export function readPilot(value, items, sample) {
  * level, and so does a brand whose site failed every attempt. Other brands with
  * nothing collected stay unscored, because then the gap is ours.
  */
-export function scoreSilenceAsZero(factor, factorScores, evidence, { siteFailed = false } = {}) {
+export function scoreSilenceAsZero(factor, factorScores, evidence, { siteStatus } = {}) {
   if (!DESIGNED_FACTORS.includes(factor.id)) return factorScores;
   const read = evidence.filter(item => item.excerpt && item.metrics?.auditType !== 'html_checks');
   const pages = read.filter(item => item.channel === 'website'), posts = read.filter(item => item.channel === 'instagram');
-  if (!read.length || (!siteFailed && !pages.length && posts.length < 4)) return factorScores;
+  if (!read.length || (!siteStatus && !pages.length && posts.length < 4)) return factorScores;
   const reviewed = [...pages.slice(0, 2), ...posts.slice(0, 2)].map(item => item.id);
   const next = structuredClone(factorScores);
   for (const group of factor.dependentVariables) for (const criterion of group.independentVariables) {
     const scores = next?.[factor.id]?.dependentScores?.[group.id]?.independentScores;
     if (!scores || !criterion.measurability?.passed || needsVisualReview(criterion) || (scores[criterion.id]?.rawScore ?? null) !== null) continue;
-    scores[criterion.id] = { rawScore: Number(criterion.scoring?.min ?? 0), evidenceIds: reviewed, evidence: siteFailed ? 'سایت برند در دو بار تلاش باز نشد و در صفحه اینستاگرام اشاره‌ای به این مورد دیده نشد؛ نمره صفر.' : 'در صفحه‌ها و پست‌های بررسی‌شده این برند اشاره‌ای به این مورد نشد؛ نمره صفر.' };
+    scores[criterion.id] = { rawScore: Number(criterion.scoring?.min ?? 0), evidenceIds: reviewed, evidence: siteStatus ? `${siteStatus === 'not_found' ? 'سایتی برای برند ثبت نشده' : 'سایت برند در دو بار تلاش باز نشد'} و در صفحه اینستاگرام اشاره‌ای به این مورد دیده نشد؛ نمره صفر.` : 'در صفحه‌ها و پست‌های بررسی‌شده این برند اشاره‌ای به این مورد نشد؛ نمره صفر.' };
   }
   return next;
 }

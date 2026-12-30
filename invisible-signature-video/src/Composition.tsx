@@ -1,10 +1,10 @@
 import { Audio } from "@remotion/media";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import {
-  AbsoluteFill, Composition, Easing, Interactive, Sequence, continueRender, delayRender,
+  AbsoluteFill, Composition, Easing, Interactive, Sequence, Still, continueRender, delayRender,
   interpolate, staticFile, useCurrentFrame, useVideoConfig,
 } from "remotion";
-import { GOLD, H, ICE, RED, W, paint } from "./art";
+import { GOLD, H, ICE, RED, W, paint, paintCover } from "./art";
 
 const FONT = "VazirmatnVideo";
 const useFont = () => {
@@ -130,6 +130,30 @@ export const InvisibleSignature: React.FC = () => {
   );
 };
 
+// Text and art stay inside y 240-1680, the area Instagram keeps in the 3:4 profile grid.
+export const Cover: React.FC = () => {
+  useFont();
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current?.getContext("2d");
+    if (c) paintCover(c);
+  }, []);
+  const text: React.CSSProperties = {
+    position: "absolute", left: 60, right: 60, direction: "rtl", textAlign: "center",
+    fontFamily: `${FONT}, sans-serif`, fontWeight: 900, color: "#fff", lineHeight: 1.25,
+  };
+  return (
+    <AbsoluteFill>
+      <canvas ref={ref} width={W} height={H} />
+      <div style={{ ...text, top: 370, fontSize: 178 }}>۳ آهنگساز<br />۱ ملودی</div>
+      <div style={{ ...text, top: 1400, fontSize: 82 }}>می‌تونی تشخیص بدی؟</div>
+    </AbsoluteFill>
+  );
+};
+
 export const MyComposition = () => (
-  <Composition id="InvisibleSignature" component={InvisibleSignature} durationInFrames={1800} fps={30} width={W} height={H} />
+  <>
+    <Composition id="InvisibleSignature" component={InvisibleSignature} durationInFrames={1800} fps={30} width={W} height={H} />
+    <Still id="Cover" component={Cover} width={W} height={H} />
+  </>
 );
