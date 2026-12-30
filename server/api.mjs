@@ -7,6 +7,7 @@ import { collect, reconcile, apifyConfiguration, collectionProblems } from './co
 import { projects, researchCache } from './projects.mjs';
 import { fail, json } from './http-utils.mjs';
 import { inspect } from './website.mjs';
+import { instagramGrid } from './instagramGrid.mjs';
 async function website(request, db) {
   await requireUser(request, db, true);
   if (request.method !== 'POST') throw fail(405, 'POST required');
@@ -85,6 +86,7 @@ export async function api(request, db) {
     if (url.pathname === '/api/jobs') return await jobs(request,db);
     if (url.pathname === '/api/projects') return await projects(request, db);
     if (url.pathname === '/api/research-cache') return await researchCache(request, db);
+    if (url.pathname === '/api/instagram-grid') return await instagramGrid(request, db);
     if (url.pathname === '/api/website') return await website(request, db);
     if (url.pathname === '/api/send-invite') return await sendInvite(request, db);
     throw fail(404, 'API not found');

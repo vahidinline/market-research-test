@@ -33,19 +33,27 @@ export async function providers(request, db) {
   await collection.replaceOne({ _id: id }, doc, { upsert: true });
   return json({ provider: safe(doc) });
 }
-async function callUpstream(p, prompt, output) {
+// Images reach the model as extra parts; text-only requests keep their old shape.
+export function upstreamBody(p, prompt, output, images = []) {
+  if (p.type === 'gemini') return { contents: [{ role: 'user', parts: [...images.map(x => ({ inline_data: { mime_type: x.mimeType, data: x.data } })), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: output } };
+  if (p.type === 'anthropic') return { model: p.model, max_tokens: output, system: 'Return only valid JSON.', messages: [{ role: 'user', content: images.length
+    ? [...images.map(x => ({ type: 'image', source: { type: 'base64', media_type: x.mimeType, data: x.data } })), { type: 'text', text: prompt }] : prompt }] };
+  return { model: p.model, max_tokens: output, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Return only valid JSON.' }, { role: 'user', content: images.length
+    ? [...images.map(x => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } })), { type: 'text', text: prompt }] : prompt }] };
+}
+export const validImages = images => Array.isArray(images) && images.length <= 2 && images.every(x => x?.mimeType === 'image/jpeg' && typeof x.data === 'string' && x.data.length <= 4_000_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(x.data));
+const IMAGE_TOKENS = 3000; // Conservative reservation per image.
+async function callUpstream(p, prompt, output, images) {
   const key = decrypt(p.encryptedKey);
-  let endpoint, headers, body;
+  let endpoint, headers;
+  const body = upstreamBody(p, prompt, output, images);
   if (p.type === 'gemini') {
     endpoint = `${p.baseUrl}/models/${encodeURIComponent(p.model)}:generateContent`;
     headers = { 'x-goog-api-key': key };
-    body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: output } };
   } else if (p.type === 'anthropic') {
     endpoint = p.baseUrl + '/messages'; headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
-    body = { model: p.model, max_tokens: output, system: 'Return only valid JSON.', messages: [{ role: 'user', content: prompt }] };
   } else {
     endpoint = p.baseUrl + '/chat/completions'; headers = { authorization: 'Bearer ' + key };
-    body = { model: p.model, max_tokens: output, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Return only valid JSON.' }, { role: 'user', content: prompt }] };
   }
   await publicUrl(endpoint);
   const response = await fetch(endpoint, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
@@ -74,8 +82,10 @@ export async function analyze(request, db) {
   const p = await db.collection('providers').findOne({ _id: body.providerId });
   if (!p) throw fail(400, 'ارائه‌دهنده را در پنل انتخاب کنید.');
   if (typeof body.prompt !== 'string' || !body.prompt.trim() || Buffer.byteLength(body.prompt) > 56000) throw fail(413, 'Prompt exceeds input budget.');
+  const images = body.images ?? [];
+  if (!validImages(images)) throw fail(400, 'Invalid images.');
   const output = Math.min(32000, p.maxOutputTokens, Math.max(1000, Number(body.maxOutputTokens) || p.maxOutputTokens));
-  const cacheKey = hash({ kind: 'ai-v1', provider: p._id, revision: p.updatedAt.toISOString(), prompt: body.prompt, output });
+  const cacheKey = hash({ kind: 'ai-v1', provider: p._id, revision: p.updatedAt.toISOString(), prompt: body.prompt, output, ...(images.length ? { images: images.map(x => hash(x.data)) } : {}) });
   const cache = db.collection('ai_cache');
   const hit = await cache.findOne({ _id: cacheKey, expiresAt: { $gt: new Date() } });
   if (hit) return json({ ...hit.result, _routerDiagnostic: { ...hit.result._routerDiagnostic, cacheHit: true } });
@@ -88,7 +98,7 @@ export async function analyze(request, db) {
   if (!claim) return json({ error: 'درخواست مشابه در حال اجراست.', retryAfterSeconds: 5 }, 429, { 'retry-after': '5' });
   try {
     const usage = db.collection('ai_usage');
-    const estimate = Buffer.byteLength(body.prompt) + output;
+    const estimate = Buffer.byteLength(body.prompt) + output + images.length * IMAGE_TOKENS;
     if (estimate > p.tokensPerMinute) throw fail(413, 'درخواست از بودجه توکن دقیقه‌ای این مدل بزرگ‌تر است.');
     const quotaKey = 'quota:' + p._id;
     const quotaOwner = randomUUID();
@@ -107,7 +117,7 @@ export async function analyze(request, db) {
       await usage.insertOne({ _id: usageId, providerId: p._id, userId: user._id, at: new Date(), reservedTokens: estimate, cacheKey, status: 'started' });
     } finally { await locks.deleteOne({ _id: quotaKey, owner: quotaOwner }); }
     try {
-      const result = await callUpstream(p, body.prompt, output);
+      const result = await callUpstream(p, body.prompt, output, images);
       const response = { choices: [{ message: { content: result.content }, finish_reason: 'stop' }], usage: result.usage,
         _routerDiagnostic: { provider: p.type, selectedModel: p.model, providerId: p._id, usage: result.usage } };
       await cache.replaceOne({ _id: cacheKey }, { _id: cacheKey, result: response, expiresAt: new Date(Date.now() + 7 * 86400000) }, { upsert: true });

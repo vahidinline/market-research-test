@@ -692,10 +692,10 @@ export async function analyzeWithOpenRouter(
   });
 }
 
-export async function analyzeWith9Router(input, model, fallbackModels = [], provider = '9router', providerId = '') {
+export async function analyzeWith9Router(input, model, fallbackModels = [], provider = '9router', providerId = '', images = []) {
   const prompt = wellFormed(input);
   const budget = promptBudget(prompt);
-  const { res, data } = await requestAiProxy({ provider, providerId, model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes });
+  const { res, data } = await requestAiProxy({ provider, providerId, model, fallbackModels, prompt, inputBudgetBytes: budget.maxInputBytes, ...(images.length ? { images } : {}) });
   if (!res.ok) {
     const details = [data.stage && `مرحله: ${data.stage}`, data.requestId && `شناسه: ${data.requestId}`, data.upstreamStatus && `upstream: ${data.upstreamStatus}`].filter(Boolean).join(' · ');
     throw new Error(`${data.error?.message || data.error || `خطای 9Router: ${res.status}`}${details ? ` (${details})` : ''}`);
@@ -731,8 +731,9 @@ export async function analyzeWith9Router(input, model, fallbackModels = [], prov
  * @param {object} config  { apiKey, model, endpoint? }
  * @param {string} prompt
  */
-export async function analyzeWithAI(provider, config, prompt) {
-  if (provider === 'panel') return analyzeWith9Router(prompt, config.model, [], 'panel', config.providerId);
+export async function analyzeWithAI(provider, config, prompt, images = []) {
+  if (images.length && provider !== 'panel') throw new Error('بررسی عکس فقط با مدل‌های پنل ممکن است.');
+  if (provider === 'panel') return analyzeWith9Router(prompt, config.model, [], 'panel', config.providerId, images);
   if (provider === 'gemini') return analyzeWith9Router(prompt, config.model, [], 'gemini');
   if (provider === '9router') return analyzeWith9Router(prompt, config.model, config.fallbackModels || []);
   throw new Error('ارائه‌دهنده تحلیل نامعتبر است.');

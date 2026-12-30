@@ -11,7 +11,7 @@ const lease=90000;
 installReportTransport(async (path,options={})=>{
   const {db,filter,userId}=context.getStore();
   const request=new Request(new URL(path,'http://worker.internal'),options);
-  if(!['/api/ai','/api/website','/api/apify','/api/collection-config','/api/research-cache'].includes(new URL(request.url).pathname)) throw Error('Invalid worker route');
+  if(!['/api/ai','/api/website','/api/instagram-grid','/api/apify','/api/collection-config','/api/research-cache'].includes(new URL(request.url).pathname)) throw Error('Invalid worker route');
   if(!await db.collection('projects').findOne(filter,{projection:{_id:1}})) throw Error('Lease lost');
   workerUsers.set(request,userId);
   return api(request,db);

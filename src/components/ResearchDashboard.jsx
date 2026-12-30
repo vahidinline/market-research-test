@@ -28,6 +28,8 @@ import {
 import { generatePresentationPlan } from '../utils/ai.js';
 import { downloadInteroperableReport } from '../utils/projects.js';
 import SeoSection from './SeoSection.jsx';
+import LayoutReview from './LayoutReview.jsx';
+import { layoutReviewFor, LAYOUT_LABELS } from '../utils/instagramLayout.js';
 import './cpm.css';
 import './presentation.css';
 import { useLanguage } from '../i18n.jsx';
@@ -413,7 +415,7 @@ function SeoReport({ comp }) {
     </Panel>
   );
 }
-function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {} }) {
+function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {}, layoutReview = null, onRefreshLayout }) {
   const visualAdvice = key => {
     const criterion = key === 'layout' || key === 'highlights' ? 'channel_structure' : key === 'visualQuality' ? 'visual_quality' : 'candidate_creative_script_visual_quality';
     const entry = Object.entries(estimateNarratives).find(([id]) => id.startsWith(`${comp.name}|social|`) && id.endsWith(`|${criterion}`));
@@ -522,7 +524,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           kicker="CONTENT AUDIT · SAMPLE"
           title="تحلیل محتوای Instagram">
           <div className="rd-analysis">
-            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
+            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutReview?.status === 'reviewed' ? `${LAYOUT_LABELS[layoutReview.verdict]} — ${layoutReview.summary}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
               <div key={key}>
                 <b>{LABELS[key] || key}</b>
                 <p>{value}</p>
@@ -542,6 +544,9 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
               <Link href={ig.bestContent.link}>مشاهده پست</Link>
             </div>
           )}
+        </Panel>
+        <Panel className="rd-span-2" kicker="INSTAGRAM GRID" title="لایوت صفحه اینستاگرام">
+          <LayoutReview review={layoutReview} onRefresh={onRefreshLayout} />
         </Panel>
         <Panel
           className="rd-span-2"
@@ -1337,6 +1342,7 @@ export default function ResearchDashboard({
   presentationAi,
   onRefreshTopics,
   onRefreshSeo,
+  onRefreshLayout,
   onSaveAnalysis,
   readOnly = false,
   activeTab,
@@ -1425,7 +1431,7 @@ export default function ResearchDashboard({
           </div>
           {competitor ? (
             <>
-              <Competitor comp={competitor} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} />
+              <Competitor comp={competitor} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} />
               <SeoReport comp={competitor} />
             </>
           ) : (
@@ -1480,6 +1486,7 @@ export default function ResearchDashboard({
       topicsModelsLoading,
       readOnly,
       onRefreshSeo,
+      onRefreshLayout,
     ],
   );
   useEffect(() => {

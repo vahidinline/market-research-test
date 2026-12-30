@@ -15,6 +15,7 @@ import {
 } from './utils/apify';
 import { analyzeWithAI, generateAudienceTopics, generateTopicSearchQueries } from './utils/ai';
 import { collectSeoAudit } from './utils/seoAudit.js';
+import { collectLayoutReviews } from './utils/instagramLayout.js';
 import { MOCK_ANALYSIS } from './utils/mockData';
 import AuthGate from './components/AuthGate';
 import AiLogs from './components/AiLogs';
@@ -217,6 +218,20 @@ export default function App() {
     if (saved.persistence !== 'remote') throw new Error('بررسی انجام شد، اما ذخیره در سرور انجام نشد.');
   };
 
+  const handleRefreshLayout = async (onProgress = () => {}) => {
+    const sources = reportData?._rawSources;
+    if (!sources?.target || !reportTarget) throw new Error('پست‌های خام اینستاگرام در این گزارش ذخیره نشده است.');
+    const globalAi = loadAiSettings();
+    const runtime = reportAiRuntime || { provider: 'panel', config: { providerId: globalAi.providerId, model: globalAi.model } };
+    const layoutReviews = await collectLayoutReviews({ businesses: [sources.target, ...(sources.competitors || [])], previous: reportData.layoutReviews,
+      analyze: (prompt, images) => analyzeWithAI(runtime.provider, runtime.config, prompt, images), onProgress });
+    const updated = { ...reportData, id: currentProjectId || reportData.id, layoutReviews };
+    const saved = await saveProject(updated, reportTarget);
+    setReportData(updated);
+    if (saved.persistence !== 'remote') throw new Error('بررسی انجام شد، اما ذخیره در سرور انجام نشد.');
+    return layoutReviews;
+  };
+
   const handleSaveAnalysis = async (key, value) => {
     const updated = { ...reportData, id: currentProjectId || reportData.id, analysisChunks: { ...(reportData.analysisChunks || {}), [key]: value } };
     await saveProject(updated, reportTarget);
@@ -317,7 +332,7 @@ export default function App() {
     <CpmApproval versions={pendingResearch.indicatorVersions||[]} model={pendingResearch.preliminary.cpmModel} target={pendingResearch.form.target}
       onApprove={model=>decide('approve',model)} onSaveDraft={model=>decide('edit',model)} onCancel={handleReset}/>
   ) : appState === STATE.REPORT && reportData ? (
-    <ResearchDashboard activeTab={currentProjectId ? route.tab : undefined} onTabChange={(tab) => currentProjectId && navigateReport(currentProjectId, tab)} onSaveAnalysis={handleSaveAnalysis} data={reportData} target={dashboardTarget} isMock={isMock} onReset={handleReset} presentationAi={globalAiRuntime} onRefreshTopics={handleRefreshTopics} onRefreshSeo={handleRefreshSeo} />
+    <ResearchDashboard activeTab={currentProjectId ? route.tab : undefined} onTabChange={(tab) => currentProjectId && navigateReport(currentProjectId, tab)} onSaveAnalysis={handleSaveAnalysis} data={reportData} target={dashboardTarget} isMock={isMock} onReset={handleReset} presentationAi={globalAiRuntime} onRefreshTopics={handleRefreshTopics} onRefreshSeo={handleRefreshSeo} onRefreshLayout={handleRefreshLayout} />
   ) : (
     <ConfigForm key={loadedDraft?.id || "new"} initialDraft={loadedDraft?._draft.form} onSaveDraft={handleSaveDraft} onSubmit={handleSubmit} loading={appState === STATE.LOADING} onLoadProject={async (id) => { if (route.projectId === id) setRouteRetry(value => value + 1); else navigateReport(id); }} language={language} />
   );

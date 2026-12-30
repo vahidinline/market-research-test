@@ -5,6 +5,7 @@ import { inspectWebsite,websiteFromProfile } from '../src/utils/website.js';
 import { wellFormed } from '../src/utils/wellFormed.js';
 import { collectAllPlatformData } from '../src/utils/platforms.js';
 import { collectSeoAudit } from '../src/utils/seoAudit.js';
+import { collectLayoutReviews } from '../src/utils/instagramLayout.js';
 import { analyzeWithAI,completeResearchWithApprovedCpm,prepareResearchMethodology } from '../src/utils/ai.js';
 import { enforceReportIntegrity } from '../src/utils/reportIntegrity.js';
 import { instagramCollection,isInstagramFailure } from '../src/utils/instagramStatus.js';
@@ -119,6 +120,12 @@ export async function pipeline(snapshot,save,progress){
     d.stage='methodology';
     await save(snapshot);
   }
+  if(!d.profilesData.layoutReviews && !d.preliminary){
+    // Run right after collection: Instagram cover links expire within days.
+    const {target:t,competitors:c}=d.profilesData;
+    d.profilesData.layoutReviews=await collectLayoutReviews({businesses:[t,...c],analyze:(prompt,images)=>analyzeWithAI('panel',aiConfig,prompt,images),onProgress:progress});
+    await save(snapshot);
+  }
   if(!d.profilesData.seoAudit && !d.preliminary){
     // Collection may have found a website that the form did not have.
     const {target:t,competitors:c}=d.profilesData;
@@ -135,7 +142,7 @@ export async function pipeline(snapshot,save,progress){
   progress('ذخیره گزارش نهایی…',3);
   analysis.analysisMetrics=['methodology','completion'].flatMap(k=>d.chunks[k]?.['analysis-metrics-v1']||[]);
   const report=enforceReportIntegrity(analysis,d.profilesData);
-  const {seoAudit:_seo,...rawSources}=d.profilesData; // already part of the report
-  return save(wellFormed({...report,id:snapshot.id,_project:{...snapshot._project,target,savedAt:new Date().toISOString()},
+  const {seoAudit:_seo,layoutReviews,...rawSources}=d.profilesData; // already part of the report
+  return save(wellFormed({...report,...(layoutReviews?{layoutReviews}:{}),id:snapshot.id,_project:{...snapshot._project,target,savedAt:new Date().toISOString()},
     _rawSources:rawSources,indicatorVersions:d.indicatorVersions||[],approvedModel:d.approvedModel}),'done');
 }
