@@ -2,7 +2,8 @@ import { reportPositioningMaps } from './positioningMaps.js';
 import { businessEvidence, sanitizeProfileAnalysis } from './researchEvidence.js';
 import { normalizeInstagramHandle, summarizeInstagramPosts } from './apify.js';
 import { instagramCollection } from './instagramStatus.js';
-import { calculateCpmMatrix } from './cpm.js';
+import { calculateCpmMatrix, cpmSensitivity } from './cpm.js';
+import { layoutReviewFor } from './instagramLayout.js';
 
 const postUrl = (post) => post?.url || post?.postUrl || (post?.shortCode ? `https://www.instagram.com/p/${post.shortCode}/` : null);
 const postTitle = (post) => String(post?.caption || post?.text || '').trim().slice(0, 100) || 'محتوای برتر در نمونه بررسی‌شده';
@@ -122,6 +123,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
       websiteReview: result.websitePresenceReviews?.find(review => sameBusiness(review, business)),
       websiteUrl: String(business.website || '').trim(),
       websiteEvidence: evidenceFor(business),
+      visualReview: layoutReviewFor(result.layoutReviews, business)?.visualQuality,
       evidenceIds: evidenceFor(business).map(item => item.id),
       evidenceChannels: Object.fromEntries(evidenceFor(business).map(item => [item.id, item.channel])),
       hasWebsite: Boolean(String(business.website || '').trim()),
@@ -171,4 +173,16 @@ export function enforceReportIntegrity(analysis, profilesData) {
     positioningMaps: result.cpmModel ? 'deterministic_from_cpm_factor_scores' : 'legacy_cpm_rows',
   };
   return result;
+}
+
+/** Builds the report that would be saved, with a before/after list for approval. */
+export function previewVisualReviews(report, layoutReviews) {
+  const updated = enforceReportIntegrity({ ...report, layoutReviews }, report._rawSources);
+  if (updated.cpmModel && report.cpmSensitivity) updated.cpmSensitivity = cpmSensitivity(updated.cpmModel, updated.cpmMatrix.rows);
+  const visual = row => row?.factorScores?.social?.dependentScores?.social_content_quality?.independentScores?.visual_quality?.rawScore ?? null;
+  const changes = (updated.cpmMatrix?.rows || []).map((row, index) => {
+    const old = report.cpmMatrix?.rows?.[index];
+    return { name: row.name, isTarget: row.isTarget, visual: visual(row), socialBefore: old?.factorScores?.social?.score ?? null, socialAfter: row.factorScores?.social?.score ?? null, before: old?.total ?? null, after: row.total ?? null, coverage: row.coverage };
+  });
+  return { updated, changes };
 }

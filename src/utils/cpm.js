@@ -1,5 +1,6 @@
 import { measuredWebsiteScore } from './websiteScoring.js';
 import { measuredEngagementScore } from './engagementScoring.js';
+import { measuredVisualScore } from './visualQuality.js';
 import { fixedDigitalCriterion, isFixedDigitalGroup, needsVisualReview, VISUAL_REVIEW_NOTICE } from './socialCriteria.js';
 import { validateIndicatorEvidence } from './researchEvidence.js';
 const round = (value) => Number(Number(value).toFixed(4));
@@ -147,6 +148,12 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
         // to drop the entire brand from their dataset.
         const websiteUnavailable = factor.id === 'website' && identity.hasWebsite === false && !identity.strictEvidence;
         const websiteNotAudited = factor.id === 'website' && identity.hasWebsiteEvidence === false && (identity.hasWebsite !== false || identity.strictEvidence);
+        const visual = factor.id === 'social' ? measuredVisualScore(criterion, identity.visualReview) : undefined;
+        if (visual) {
+          // The stored cover review is the evidence; model-supplied text is ignored.
+          independentScores[criterion.id] = { ...visual, evidenceIds: [], normalizedScore: normalizeCpmScore(visual.rawScore, criterion.scoring), status: 'scored' };
+          continue;
+        }
         const unsupportedVisual = fixedDigitalCriterion(criterion)?.requires === 'visual' || (identity.strictEvidence && needsVisualReview(criterion));
         const rawScore = unsupportedVisual ? null : websiteUnavailable ? 0 : websiteNotAudited ? null : supplied.rawScore ?? null;
         if (identity.strictEvidence && rawScore != null) {

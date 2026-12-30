@@ -2,14 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { gridPosts, readLayoutReview, collectLayoutReviews, layoutReviewFor } from '../src/utils/instagramLayout.js';
-import { composeGrid, coverHost, instagramGrid } from '../server/instagramGrid.mjs';
+import { composeGrid, composeSheets, coverHost, instagramGrid } from '../server/instagramGrid.mjs';
 import { upstreamBody, validImages } from '../server/providers.mjs';
+import { measuredVisualScore, readVisualQuality } from '../src/utils/visualQuality.js';
+import { calculateCpmRow } from '../src/utils/cpm.js';
+import { restoreSocialCriteria, DIGITAL_CRITERIA_GROUPS } from '../src/utils/socialCriteria.js';
 import { workerUsers } from '../server/auth.mjs';
 import { installReportTransport } from '../src/utils/reportFetch.js';
 
 const posts = count => Array.from({ length: count }, (_, i) => ({ shortCode: `p${i}`, ownerUsername: 'brand', displayUrl: `https://x.cdninstagram.com/${i}.jpg`, timestamp: new Date(Date.UTC(2026, 11, 28 - i)).toISOString() }));
 const business = (name, count) => ({ name, instagramHandle: name, instagramPosts: posts(count) });
-const answer = { pattern: 'columns', consistentRows: [1, 2, 3], summary: 'ستون‌ها رنگ ثابت دارند.', observations: [{ rows: [1, 2], text: 'ستون وسط متن دارد.' }] };
+const arrangement = { pattern: 'columns', consistentRows: [1, 2, 3], summary: 'ستون‌ها ترتیب ثابت دارند.' };
+const answer = { arrangement, harmony: { harmoniousRows: [1, 2, 3, 4], summary: 'رنگ گرم تکرار شده است.' }, observations: [{ rows: [1, 2], text: 'ستون وسط متن دارد.' }] };
+const aspect = (score, posts = [1, 2]) => ({ score, posts, note: 'توضیح کوتاه' });
+const quality = { aspects: { light: aspect(3), composition: aspect(2), text: aspect(3), finish: aspect(3) } };
+const urls = Array.from({ length: 12 }, (_, i) => `https://www.instagram.com/p/p${i}/`);
 const tile = color => sharp({ create: { width: 216, height: 288, channels: 3, background: color } }).jpeg().toBuffer();
 
 test('grid follows profile order, removes duplicates and keeps full rows only', () => {
@@ -20,11 +27,11 @@ test('grid follows profile order, removes duplicates and keeps full rows only', 
   assert.equal(gridPosts(posts(40)).length, 27);
 });
 test('verdict follows the share of matching rows and ignores invalid rows', () => {
-  assert.equal(readLayoutReview({ ...answer, consistentRows: [1, 2, 3, 3, 99] }, 4).verdict, 'yes');
+  assert.equal(readLayoutReview({ ...answer, arrangement: { ...arrangement, consistentRows: [1, 2, 3, 3, 99] } }, 4).verdict, 'yes');
   assert.equal(readLayoutReview(answer, 9).verdict, 'partial');
-  const none = readLayoutReview({ ...answer, consistentRows: [1] }, 9);
-  assert.equal(none.verdict, 'no'); assert.equal(none.pattern, 'none');
-  assert.throws(() => readLayoutReview({ ...answer, pattern: 'constructor' }, 4));
+  const none = readLayoutReview({ ...answer, arrangement: { ...arrangement, consistentRows: [1] }, harmony: { ...answer.harmony, harmoniousRows: [1, 2, 3, 4, 5, 6, 7] } }, 9);
+  assert.equal(none.verdict, 'no'); assert.equal(none.pattern, 'none'); assert.equal(none.harmony.verdict, 'yes'); // Harmony does not need an arrangement.
+  assert.throws(() => readLayoutReview({ ...answer, arrangement: { ...arrangement, pattern: 'constructor' } }, 4));
   assert.throws(() => readLayoutReview({ ...answer, observations: [] }, 4));
 });
 test('covers come only from Instagram image hosts over HTTPS', () => {
@@ -62,14 +69,46 @@ test('images are added for each provider and text requests stay unchanged', () =
 test('one failed page does not stop others, and an earlier result survives expired links', async t => {
   t.after(() => installReportTransport(undefined));
   let expired = false;
-  installReportTransport(async (_path, options) => { const { covers } = JSON.parse(options.body); return Response.json(expired ? { loaded: 0, missing: [] } : { loaded: covers.length, missing: [], image: 'QUJD', preview: 'QUJD' }); });
+  installReportTransport(async (_path, options) => { const { covers } = JSON.parse(options.body); return Response.json(expired ? { loaded: 0, missing: [] } : { loaded: covers.length, missing: [], image: 'QUJD', preview: 'QUJD', sample: covers.map((_, i) => i).slice(0, 12), sheets: ['QUJD', 'QUJD'] }); });
   let calls = 0;
-  const analyze = async (_prompt, images) => { assert.equal(images.length, 1); return ++calls === 1 ? {} : answer; };
+  const analyze = async (prompt, images) => { if (/execution quality/.test(prompt)) { assert.equal(images.length, 2); return quality; } assert.equal(images.length, 1); return ++calls === 1 ? {} : answer; };
   const first = await collectLayoutReviews({ businesses: [business('brand', 12), business('small', 5), { name: 'none', instagramHandle: '', instagramPosts: [] }], analyze });
   assert.deepEqual(first.reviews.map(item => item.status), ['reviewed', 'unavailable', 'unavailable']);
   assert.equal(calls, 2); // The incomplete answer was asked again once.
   assert.equal(layoutReviewFor(first, { instagramHandle: '@Brand' }).verdict, 'yes');
+  assert.equal(first.reviews[0].visualQuality.status, 'scored');
   expired = true;
   const second = await collectLayoutReviews({ businesses: [business('brand', 12)], analyze, previous: first });
   assert.equal(second.reviews[0].status, 'reviewed'); assert.match(second.reviews[0].retryNote, /منقضی/);
+});
+
+test('quality sheets number every cover and stay within the image limit', async () => {
+  const cover = await tile('#00f');
+  const sheets = await composeSheets(Array(12).fill(cover));
+  assert.equal(sheets.length, 2);
+  assert.ok(validImages(sheets.map(sheet => ({ mimeType: 'image/jpeg', data: sheet.toString('base64') }))));
+  assert.equal((await composeSheets(Array(9).fill(cover))).length, 2);
+});
+test('visual score is a rounded mean of evidenced aspects; captions without text do not lower it', () => {
+  const criterion = { id: 'visual_quality', scoring: { type: 'range', min: 0, max: 3 } };
+  const score = value => measuredVisualScore(criterion, readVisualQuality(value, urls));
+  assert.equal(score(quality).rawScore, 3); assert.deepEqual(score(quality).evidencePosts, urls.slice(0, 2));
+  assert.equal(score({ aspects: { ...quality.aspects, light: aspect(0), composition: aspect(1), text: { score: null } } }).rawScore, 1);
+  for (const bad of [{ ...quality.aspects, light: { score: null } }, { ...quality.aspects, light: aspect(4) }, { ...quality.aspects, light: aspect(2, [99]) }]) assert.throws(() => readVisualQuality({ aspects: bad }, urls));
+  assert.equal(measuredVisualScore({ ...criterion, scoring: { type: 'range', min: 0, max: 10 } }, readVisualQuality(quality, urls)), undefined);
+  assert.equal(measuredVisualScore({ ...criterion, id: 'channel_structure' }, readVisualQuality(quality, urls)), undefined);
+  assert.equal(measuredVisualScore(criterion, readVisualQuality(quality, urls.slice(0, 5))), undefined);
+});
+test('CPM uses the cover review only for visual quality and raises coverage by its weight', () => {
+  const social = structuredClone(DIGITAL_CRITERIA_GROUPS[0]); social.weight = 1;
+  const model = restoreSocialCriteria({ factors: [social] });
+  const factorScores = Object.fromEntries(model.factors.map(f => [f.id, { dependentScores: Object.fromEntries(f.dependentVariables.map(g => [g.id, { independentScores: Object.fromEntries(g.independentVariables.map(c => [c.id, { rawScore: 1, evidence: 'متن', evidenceIds: ['e1'] }])) }])) }]));
+  const row = visualReview => calculateCpmRow(model, { factorScores }, { name: 'Brand', strictEvidence: true, evidenceIds: ['e1'], visualReview });
+  const without = row(), scored = row(readVisualQuality(quality, urls));
+  const items = scored.factorScores.social.dependentScores.social_content_quality.independentScores;
+  assert.equal(items.visual_quality.rawScore, 3); assert.equal(items.visual_quality.status, 'scored');
+  assert.equal(items.candidate_creative_script_visual_quality.rawScore, null);
+  assert.equal(scored.factorScores.social.dependentScores.social_page_standards.independentScores.channel_structure.rawScore, null);
+  assert.ok(Math.abs(scored.coverage - without.coverage - 0.25 * 0.3333) < 0.001);
+  assert.equal(without.factorScores.social.dependentScores.social_content_quality.independentScores.visual_quality.status, 'needs_visual_review');
 });

@@ -141,8 +141,8 @@ export async function pipeline(snapshot,save,progress){
   const analysis=await completeResearchWithApprovedCpm(...args,d.preliminary,d.approvedModel,progress,checkpoint('completion'));
   progress('ذخیره گزارش نهایی…',3);
   analysis.analysisMetrics=['methodology','completion'].flatMap(k=>d.chunks[k]?.['analysis-metrics-v1']||[]);
-  const report=enforceReportIntegrity(analysis,d.profilesData);
-  const {seoAudit:_seo,layoutReviews,...rawSources}=d.profilesData; // already part of the report
-  return save(wellFormed({...report,...(layoutReviews?{layoutReviews}:{}),id:snapshot.id,_project:{...snapshot._project,target,savedAt:new Date().toISOString()},
+  const report=enforceReportIntegrity({...analysis,...(d.profilesData.layoutReviews?{layoutReviews:d.profilesData.layoutReviews}:{})},d.profilesData);
+  const {seoAudit:_seo,layoutReviews:_layout,...rawSources}=d.profilesData; // already part of the report
+  return save(wellFormed({...report,id:snapshot.id,_project:{...snapshot._project,target,savedAt:new Date().toISOString()},
     _rawSources:rawSources,indicatorVersions:d.indicatorVersions||[],approvedModel:d.approvedModel}),'done');
 }

@@ -2,6 +2,7 @@ import { marketContext } from '../utils/marketReferences.js';
 import { reportPositioningMaps, layoutPositioningMarkers } from '../utils/positioningMaps.js';
 import { formatScore100 } from '../utils/scoreDisplay.js';
 import { completeCpmEstimates } from '../utils/cpmEstimates.js';
+import { measuredVisualScore } from '../utils/visualQuality.js';
 import { FIXED_SOCIAL_CRITERIA, FIXED_WEBSITE_CRITERIA, isBaseDigitalCriterion, VISUAL_REVIEW_NOTICE } from '../utils/socialCriteria.js';
 import { simplifyLabels } from '../utils/plainLanguage.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,7 +30,7 @@ import { generatePresentationPlan } from '../utils/ai.js';
 import { downloadInteroperableReport } from '../utils/projects.js';
 import SeoSection from './SeoSection.jsx';
 import LayoutReview from './LayoutReview.jsx';
-import { layoutReviewFor, LAYOUT_LABELS } from '../utils/instagramLayout.js';
+import { layoutReviewFor, layoutSummary } from '../utils/instagramLayout.js';
 import './cpm.css';
 import './presentation.css';
 import { useLanguage } from '../i18n.jsx';
@@ -415,7 +416,8 @@ function SeoReport({ comp }) {
     </Panel>
   );
 }
-function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {}, layoutReview = null, onRefreshLayout }) {
+function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {}, layoutReview = null, onRefreshLayout, onSaveLayout }) {
+  const visual = measuredVisualScore(FIXED_SOCIAL_CRITERIA.find(item => item.id === 'visual_quality'), layoutReview?.visualQuality);
   const visualAdvice = key => {
     const criterion = key === 'layout' || key === 'highlights' ? 'channel_structure' : key === 'visualQuality' ? 'visual_quality' : 'candidate_creative_script_visual_quality';
     const entry = Object.entries(estimateNarratives).find(([id]) => id.startsWith(`${comp.name}|social|`) && id.endsWith(`|${criterion}`));
@@ -524,7 +526,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           kicker="CONTENT AUDIT · SAMPLE"
           title="تحلیل محتوای Instagram">
           <div className="rd-analysis">
-            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutReview?.status === 'reviewed' ? `${LAYOUT_LABELS[layoutReview.verdict]} — ${layoutReview.summary}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
+            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutReview?.status === 'reviewed' ? layoutSummary(layoutReview) : key === 'visualQuality' && visual ? `${visual.rawScore} از ۳ — ${visual.evidence}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
               <div key={key}>
                 <b>{LABELS[key] || key}</b>
                 <p>{value}</p>
@@ -545,8 +547,8 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
             </div>
           )}
         </Panel>
-        <Panel className="rd-span-2" kicker="INSTAGRAM GRID" title="لایوت صفحه اینستاگرام">
-          <LayoutReview review={layoutReview} onRefresh={onRefreshLayout} />
+        <Panel className="rd-span-2" kicker="INSTAGRAM GRID" title="لایوت و کیفیت بصری صفحه اینستاگرام">
+          <LayoutReview review={layoutReview} onRefresh={onRefreshLayout} onSave={onSaveLayout} />
         </Panel>
         <Panel
           className="rd-span-2"
@@ -924,6 +926,7 @@ function DynamicCpm({ data }) {
                                 : `${result.rawScore} از ${criterion.scoring.max}`}
                             </small>
                             {result?.evidence && <p>{result.estimated && <b>پیشنهاد: </b>}{result.evidence}</p>}
+                            {arr(result?.evidencePosts).length > 0 && <small>پست‌های نمونه: {result.evidencePosts.map((url, i) => <span key={url}>{i > 0 && '، '}<a href={url} target="_blank" rel="noreferrer">پست {(i + 1).toLocaleString('fa-IR')}</a></span>)}</small>}
                             {arr(result?.evidenceIds).length > 0 && <small>شناسه شواهد در فهرست منابع: {result.evidenceIds.join('، ')} · {row.name}</small>}
                           </div>
                         );
@@ -971,7 +974,7 @@ function Cpm({ data }) {
       <FactorOverviews data={data} />
       <DynamicCpm data={data} />
       <Panel title="شاخص‌های پایه و تکمیلی سوشال" info="شاخص‌های پایه ثابت‌اند. افزوده‌های گزارش مرجع در مرحله تأیید قابل تغییرند. نبود تصویر یا ویدئو به معنی کیفیت پایین نیست.">
-        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
+        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : item.id === 'visual_quality' ? 'فقط از روی کاور پست‌ها و با چهار سنجه یکسان برای همه برندها امتیاز می‌گیرد؛ بدون بررسی عکس، بدون امتیاز می‌ماند.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
         {data.cpmModel.digitalCriteriaVersion !== 2 && <p>این گزارش با مدل قبلی امتیازدهی شده است. شاخص‌های ثابت اینجا نمایش داده می‌شوند؛ امتیازها و وزن‌های تأییدشده گزارش تغییر نکرده‌اند.</p>}
       </Panel>
       <Panel title="شاخص‌های وب‌سایت مطابق نمونه مرجع">
@@ -1343,6 +1346,7 @@ export default function ResearchDashboard({
   onRefreshTopics,
   onRefreshSeo,
   onRefreshLayout,
+  onSaveLayout,
   onSaveAnalysis,
   readOnly = false,
   activeTab,
@@ -1431,7 +1435,7 @@ export default function ResearchDashboard({
           </div>
           {competitor ? (
             <>
-              <Competitor comp={competitor} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} />
+              <Competitor comp={competitor} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} onSaveLayout={onSaveLayout} />
               <SeoReport comp={competitor} />
             </>
           ) : (
@@ -1487,6 +1491,7 @@ export default function ResearchDashboard({
       readOnly,
       onRefreshSeo,
       onRefreshLayout,
+      onSaveLayout,
     ],
   );
   useEffect(() => {

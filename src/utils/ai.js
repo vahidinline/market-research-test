@@ -11,6 +11,7 @@ import { calculateCpmRow, validateCpmModel, cpmSensitivity } from './cpm.js';
 import { logAi } from './aiLogs.js';
 import { compactEvidence, compactInstagram } from './aiEvidence.js';
 import { seoDigest } from './seoAudit.js';
+import { layoutReviewFor } from './instagramLayout.js';
 import { discoverAudienceTopics, engagingPosts, topicContext } from './audienceTopics.js';
 import { marketRules, marketLabel } from './marketScope.js';
 import { marketContext, marketEvidence } from './marketReferences.js';
@@ -427,7 +428,7 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
   const evaluationTargets = [profilesData.target, ...profilesData.competitors];
   const cpmEvaluations = await mapConcurrent(evaluationTargets, 3, async (business, index) => {
     const evidence = businessEvidence(business);
-    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence };
+    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence, visualReview: layoutReviewFor(profilesData.layoutReviews, business)?.visualQuality };
     const factorScores = {};
     for (const factor of cpmModel.factors) {
       const unitModel = { ...cpmModel, factors: [factor] };
