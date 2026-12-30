@@ -5,6 +5,7 @@ import { normalizeInstagramHandle, summarizeInstagramPosts } from './apify.js';
 import { instagramCollection } from './instagramStatus.js';
 import { calculateCpmMatrix, cpmSensitivity } from './cpm.js';
 import { layoutReviewFor } from './instagramLayout.js';
+import { contentMixFor } from './contentMix.js';
 
 const postUrl = (post) => post?.url || post?.postUrl || (post?.shortCode ? `https://www.instagram.com/p/${post.shortCode}/` : null);
 const postTitle = (post) => String(post?.caption || post?.text || '').trim().slice(0, 100) || 'محتوای برتر در نمونه بررسی‌شده';
@@ -130,6 +131,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
       websiteUrl: String(business.website || '').trim(),
       websiteEvidence: evidenceFor(business),
       visualReview: layoutReviewFor(result.layoutReviews, business)?.visualQuality,
+      contentMix: { mix: result.contentMix, review: contentMixFor(result.contentMix, business) },
       evidenceIds: evidenceFor(business).map(item => item.id),
       evidenceChannels: Object.fromEntries(evidenceFor(business).map(item => [item.id, item.channel])),
       hasWebsite: Boolean(String(business.website || '').trim()),

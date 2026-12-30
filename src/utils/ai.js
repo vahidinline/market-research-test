@@ -11,6 +11,7 @@ import { generateFactorOverviews } from './factorOverviews.js';
 import { calculateCpmRow, validateCpmModel, cpmSensitivity } from './cpm.js';
 import { logAi } from './aiLogs.js';
 import { unavailableSiteReview } from './website.js';
+import { contentMixFor, reviewContentMix } from './contentMix.js';
 import { compactEvidence, compactInstagram } from './aiEvidence.js';
 import { seoDigest } from './seoAudit.js';
 import { layoutReviewFor } from './instagramLayout.js';
@@ -458,9 +459,11 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
   });
   const evaluationTargets = [profilesData.target, ...profilesData.competitors];
   const siteReviews = evaluationTargets.map(unavailableSiteReview);
+  const contentMix = await reviewContentMix({ target, businesses: evaluationTargets, map: mapConcurrent,
+    run: async (id, task, data, schema, read) => read(await run(id, jsonOnly(task, data, schema), value => { read(value); return value; })) });
   const cpmEvaluations = await mapConcurrent(evaluationTargets, 3, async (business, index) => {
     const evidence = businessEvidence(business);
-    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), websiteUrl: String(business.website || '').trim(), websiteReview: siteReviews[index], hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence, visualReview: layoutReviewFor(profilesData.layoutReviews, business)?.visualQuality };
+    const identity = { name: business.name, isTarget: index === 0, hasWebsite: Boolean(business.website), websiteUrl: String(business.website || '').trim(), websiteReview: siteReviews[index], hasWebsiteEvidence: evidence.some(item => item.channel === 'website'), evidenceIds: evidence.map(item => item.id), evidenceChannels: Object.fromEntries(evidence.map(item => [item.id, item.channel])), strictEvidence: true, websiteEvidence: evidence, visualReview: layoutReviewFor(profilesData.layoutReviews, business)?.visualQuality, contentMix: { mix: contentMix, review: contentMixFor(contentMix, business) } };
     const factorScores = {};
     for (const factor of cpmModel.factors) {
       const unitModel = { ...cpmModel, factors: [factor] };
@@ -487,7 +490,7 @@ export async function completeResearchWithApprovedCpm(provider, config, target, 
     verified: Boolean(profilesData.competitors.find((business) => business.name === item.name)?.instagramData?.isVerified),
     overallScore: item.overallScore,
   }));
-  const report = { ...overview, researchEvidence: [...researchEvidence, ...marketEvidence(overview.marketContext)], researchMethodology: overview.researchMethodology, industryOverview: target.industryBriefing ? `${target.industryBriefing}\n\nتحلیل تکمیلی بر اساس داده‌های گزارش:\n${overview.industryOverview || ''}` : overview.industryOverview, competitorList, targetAnalysis, competitorAnalysis, cpmModel, cpmEvaluations, websitePresenceReviews: siteReviews.filter(Boolean), cpmSensitivity: cpmSensitivity(cpmModel, cpmEvaluations), factorOverviews: factorOverviews.factorOverviews || factorOverviews, factorOverviewSources: factorOverviews.factorOverviewSources, ...(profilesData.seoAudit ? { seoAudit: profilesData.seoAudit } : {}), audienceTopics, ...strategy };
+  const report = { ...overview, researchEvidence: [...researchEvidence, ...marketEvidence(overview.marketContext)], researchMethodology: overview.researchMethodology, industryOverview: target.industryBriefing ? `${target.industryBriefing}\n\nتحلیل تکمیلی بر اساس داده‌های گزارش:\n${overview.industryOverview || ''}` : overview.industryOverview, competitorList, targetAnalysis, competitorAnalysis, cpmModel, cpmEvaluations, websitePresenceReviews: siteReviews.filter(Boolean), ...(contentMix ? { contentMix } : {}), cpmSensitivity: cpmSensitivity(cpmModel, cpmEvaluations), factorOverviews: factorOverviews.factorOverviews || factorOverviews, factorOverviewSources: factorOverviews.factorOverviewSources, ...(profilesData.seoAudit ? { seoAudit: profilesData.seoAudit } : {}), audienceTopics, ...strategy };
   onProgress('بازنویسی متن گزارش با حفظ داده‌ها و بررسی معنی...');
   return editReportProse(report, { run, config, language: target.outputLanguage });
 }

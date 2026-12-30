@@ -31,6 +31,7 @@ import { generatePresentationPlan } from '../utils/ai.js';
 import { downloadInteroperableReport } from '../utils/projects.js';
 import SeoSection from './SeoSection.jsx';
 import LayoutReview from './LayoutReview.jsx';
+import { contentMixFor, contentMixText } from '../utils/contentMix.js';
 import { highlightSummary } from '../utils/instagramHighlights.js';
 import { layoutReviewFor, layoutSummary } from '../utils/instagramLayout.js';
 import './cpm.css';
@@ -90,7 +91,7 @@ const FACTORS = {
 const LABELS = {
   visualQuality: 'کیفیت عکس و ویدئو',
   creativity: 'خلاقیت بصری',
-  scriptTopic: 'مفید بودن موضوع محتوا',
+  scriptTopic: 'موضوع، هدف و فرمت محتوا',
   captions: 'وضوح متن پست‌ها',
   storytelling: 'روایت ویدئو',
   bio: 'وضوح معرفی صفحه',
@@ -412,7 +413,7 @@ function SeoReport({ comp }) {
     </Panel>
   );
 }
-function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {}, layoutReview = null, onRefreshLayout, onSaveLayout }) {
+function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives = {}, layoutReview = null, contentMix = null, onRefreshLayout, onSaveLayout }) {
   const visual = measuredVisualScore(FIXED_SOCIAL_CRITERIA.find(item => item.id === 'visual_quality'), layoutReview?.visualQuality);
   const visualAdvice = key => {
     const criterion = key === 'layout' || key === 'highlights' ? 'channel_structure' : key === 'visualQuality' ? 'visual_quality' : 'candidate_creative_script_visual_quality';
@@ -431,6 +432,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
     const visualOnly = ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key);
     // Without posts there is nothing to say about their topics or captions.
     if (ig.collection?.message && ['scriptTopic', 'captions'].includes(key)) return [key, ''];
+    if (key === 'scriptTopic' && contentMix) return [key, contentMix];
     return [key, visualOnly ? reviewedText[key] || (estimatesEnabled ? visualAdvice(key) : '') : ig.contentAnalysis?.[key]];
   }).filter(([, value]) => value);
   const websiteFacts = hasNoWorkingSite(comp) ? [['امتیاز وب‌سایت', '0/100'], ['SEO', '0/100']] : [
@@ -527,7 +529,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           <div className="rd-analysis">
             {contentCards.map(([key, value]) => (
               <div key={key}>
-                <b>{LABELS[key] || key}</b>
+                <b>{key === 'scriptTopic' && !contentMix ? 'موضوع‌های اصلی محتوا' : LABELS[key] || key}</b>
                 <p>{value}</p>
               </div>
             ))}
@@ -1413,7 +1415,7 @@ export default function ResearchDashboard({
           </div>
           {competitor ? (
             <>
-              <Competitor comp={withCpmScore(data, competitor)} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} onSaveLayout={onSaveLayout} />
+              <Competitor comp={withCpmScore(data, competitor)} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} contentMix={contentMixText(data.contentMix, contentMixFor(data.contentMix, competitor))} onRefreshLayout={readOnly ? null : onRefreshLayout} onSaveLayout={onSaveLayout} />
               <SeoReport comp={competitor} />
             </>
           ) : (

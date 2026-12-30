@@ -1,5 +1,6 @@
 import { configureWebsiteScoring } from './websiteScoring.js';
 import { configureEngagementScoring } from './engagementScoring.js';
+import { configureContentMix } from './contentMix.js';
 import reference from './digitalCriteriaReference.json' with { type: 'json' };
 const visualIds = new Set(['visual_quality', 'candidate_creative_script_visual_quality', 'channel_structure']);
 // Only cover quality has an image review; no stage can score the other two.
@@ -45,7 +46,7 @@ export function restoreSocialCriteria(model) {
         ? [{ score: 0, description: 'پس از بررسی، وجود ندارد.' }, { score: 1, description: 'پس از بررسی، وجود دارد.' }]
         : [{ score: 0, description: 'پس از بررسی، رعایت نشده است.' }, { score: 1, description: 'ضعیف' }, { score: 2, description: 'متوسط' }, { score: 3, description: 'قوی' }];
     }
-    if (template.id === 'social') configureEngagementScoring(factor);
+    if (template.id === 'social') configureContentMix(configureEngagementScoring(factor));
     if (extras.length) {
       factor.dependentVariables.forEach(group => { group.weight *= .9; });
       factor.dependentVariables.push({ id: `approved_extra_${template.id}`, label: 'معیارهای اختصاصی تأییدشده', weight: .1, independentVariables: extras.map(c => ({ ...c, weight: 1 / extras.length })) });

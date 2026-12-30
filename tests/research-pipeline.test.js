@@ -33,6 +33,8 @@ function mockModel(t, failing) {
     else if (prompt.includes('Task:\nیک مدل CPM')) { modelCalls++; result = { cpmModel: model() }; }
     else if (prompt.includes('Task:\nدقیقاً ۴ عامل')) result = { factorCandidatePool: Array.from({ length: 4 }, (_, index) => ({ id: `candidate_${index}`, label: `Published ${index}`, status: 'excluded', classificationReason: 'Already covered', proposedCriterion: criterion(`candidate_${index}`, 'b1:e2') })) };
     else if (prompt.includes('Task:\nPilot test')) { const data = JSON.parse(prompt.split('\nData:\n')[1].split('\nOutput:')[0]); result = { results: data.indicators.map(item => ({ key: item.key, measurable: true, level: 1, evidenceIds: ['e2'] })) }; }
+    else if (prompt.includes('Task:\nList exactly 8 content topics')) result = { topics: Array.from({ length: 8 }, (_, index) => `Topic ${index + 1}`) };
+    else if (prompt.includes('Task:\nLabel every Instagram post')) { const data = JSON.parse(prompt.split('\n\nData:\n')[1].split('\n\nExact output structure:')[0]); result = { posts: data.posts.map(post => ({ n: post.n, goal: 'sales', topic: 1 })) }; }
     else if (prompt.includes('Task:\nScore only')) {
       scoreCalls++;
       const data = JSON.parse(prompt.split('\n\nData:\n')[1].split('\n\nExact output structure:')[0]);
