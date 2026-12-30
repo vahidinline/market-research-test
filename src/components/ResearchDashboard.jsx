@@ -30,6 +30,7 @@ import { generatePresentationPlan } from '../utils/ai.js';
 import { downloadInteroperableReport } from '../utils/projects.js';
 import SeoSection from './SeoSection.jsx';
 import LayoutReview from './LayoutReview.jsx';
+import { highlightSummary } from '../utils/instagramHighlights.js';
 import { layoutReviewFor, layoutSummary } from '../utils/instagramLayout.js';
 import './cpm.css';
 import './presentation.css';
@@ -526,7 +527,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           kicker="CONTENT AUDIT · SAMPLE"
           title="تحلیل محتوای Instagram">
           <div className="rd-analysis">
-            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutReview?.status === 'reviewed' ? layoutSummary(layoutReview) : key === 'visualQuality' && visual ? `${visual.rawScore} از ۳ — ${visual.evidence}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
+            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutSummary(layoutReview) ? layoutSummary(layoutReview) : key === 'highlights' && highlightSummary(layoutReview?.highlights) ? highlightSummary(layoutReview.highlights) : key === 'visualQuality' && visual ? `${visual.rawScore} از ۳ — ${visual.evidence}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
               <div key={key}>
                 <b>{LABELS[key] || key}</b>
                 <p>{value}</p>
@@ -547,7 +548,7 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
             </div>
           )}
         </Panel>
-        <Panel className="rd-span-2" kicker="INSTAGRAM GRID" title="لایوت و کیفیت بصری صفحه اینستاگرام">
+        <Panel className="rd-span-2" kicker="INSTAGRAM PAGE" title="هایلایت‌ها و ظاهر صفحه اینستاگرام">
           <LayoutReview review={layoutReview} onRefresh={onRefreshLayout} onSave={onSaveLayout} />
         </Panel>
         <Panel

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { gridPosts, readLayoutReview, collectLayoutReviews, layoutReviewFor } from '../src/utils/instagramLayout.js';
+import { gridPosts, readHarmony, collectLayoutReviews, layoutReviewFor } from '../src/utils/instagramLayout.js';
+import { collectHighlightTitles, readHighlights } from '../src/utils/instagramHighlights.js';
 import { composeGrid, composeSheets, coverHost, instagramGrid } from '../server/instagramGrid.mjs';
 import { upstreamBody, validImages } from '../server/providers.mjs';
 import { measuredVisualScore, readVisualQuality } from '../src/utils/visualQuality.js';
@@ -12,8 +13,7 @@ import { installReportTransport } from '../src/utils/reportFetch.js';
 
 const posts = count => Array.from({ length: count }, (_, i) => ({ shortCode: `p${i}`, ownerUsername: 'brand', displayUrl: `https://x.cdninstagram.com/${i}.jpg`, timestamp: new Date(Date.UTC(2026, 11, 28 - i)).toISOString() }));
 const business = (name, count) => ({ name, instagramHandle: name, instagramPosts: posts(count) });
-const arrangement = { pattern: 'columns', consistentRows: [1, 2, 3], summary: 'ستون‌ها ترتیب ثابت دارند.' };
-const answer = { arrangement, harmony: { harmoniousRows: [1, 2, 3, 4], summary: 'رنگ گرم تکرار شده است.' }, observations: [{ rows: [1, 2], text: 'ستون وسط متن دارد.' }] };
+const answer = { harmoniousRows: [1, 2, 3], summary: 'رنگ گرم تکرار شده است.' };
 const aspect = (score, posts = [1, 2]) => ({ score, posts, note: 'توضیح کوتاه' });
 const quality = { aspects: { light: aspect(3), composition: aspect(2), text: aspect(3), finish: aspect(3) } };
 const urls = Array.from({ length: 12 }, (_, i) => `https://www.instagram.com/p/p${i}/`);
@@ -26,13 +26,24 @@ test('grid follows profile order, removes duplicates and keeps full rows only', 
   assert.deepEqual(grid.slice(0, 3).map(item => item.shortCode), ['p5', 'p0', 'p1']);
   assert.equal(gridPosts(posts(40)).length, 27);
 });
-test('verdict follows the share of matching rows and ignores invalid rows', () => {
-  assert.equal(readLayoutReview({ ...answer, arrangement: { ...arrangement, consistentRows: [1, 2, 3, 3, 99] } }, 4).verdict, 'yes');
-  assert.equal(readLayoutReview(answer, 9).verdict, 'partial');
-  const none = readLayoutReview({ ...answer, arrangement: { ...arrangement, consistentRows: [1] }, harmony: { ...answer.harmony, harmoniousRows: [1, 2, 3, 4, 5, 6, 7] } }, 9);
-  assert.equal(none.verdict, 'no'); assert.equal(none.pattern, 'none'); assert.equal(none.harmony.verdict, 'yes'); // Harmony does not need an arrangement.
-  assert.throws(() => readLayoutReview({ ...answer, arrangement: { ...arrangement, pattern: 'constructor' } }, 4));
-  assert.throws(() => readLayoutReview({ ...answer, observations: [] }, 4));
+test('harmony follows the share of matching rows and ignores invalid rows', () => {
+  assert.equal(readHarmony({ ...answer, harmoniousRows: [1, 2, 3, 3, 99] }, 4).verdict, 'yes');
+  assert.equal(readHarmony(answer, 9).verdict, 'partial');
+  assert.equal(readHarmony({ ...answer, harmoniousRows: [1] }, 9).verdict, 'no');
+  assert.throws(() => readHarmony({ summary: 'x' }, 4));
+});
+const titles = ['درباره من', 'خدمات', 'نظرات', 'رزرو', 'کرونا'];
+const labels = list => ({ summary: 'خلاصه.', titles: list.map(([category, clear], i) => ({ number: i + 1, category, clear })) });
+test('highlight verdict uses clear titles, essential topics and their order', () => {
+  const good = readHighlights(labels([['about', true], ['services', true], ['trust', true], ['contact', true], ['other', true]]), titles);
+  assert.equal(good.verdict, 'yes'); assert.deepEqual(good.missing, []);
+  const hidden = readHighlights(labels([['personal', true], ['personal', true], ['event', true], ['other', true], ['about', true], ['services', true], ['trust', true]]), ['سفر', 'خانه', 'خبر', 'کتاب', 'درباره', 'خدمات', 'نظرات']);
+  assert.equal(hidden.front, 0); assert.equal(hidden.verdict, 'partial');
+  const poor = readHighlights(labels([['unclear', false], ['services', true], ['about', true], ['services', true]]), ['RTX', '✨', '🌿', 'خدمات']);
+  assert.equal(poor.verdict, 'no'); assert.deepEqual(poor.items.map(item => item.issues), [['unclear'], ['no_text'], ['no_text'], []]);
+  const repeated = readHighlights(labels([['services', true], ['services', true]]), ['خدمات مشاوره فردی من', 'خدمات مشاوره‌فردی من']);
+  assert.deepEqual(repeated.items.map(item => item.issues), [['long'], ['duplicate', 'long']]);
+  assert.throws(() => readHighlights(labels([['about', true]]), titles));
 });
 test('covers come only from Instagram image hosts over HTTPS', () => {
   assert.ok(coverHost('https://scontent.cdninstagram.com/a.jpg'));
@@ -66,22 +77,40 @@ test('images are added for each provider and text requests stay unchanged', () =
   assert.match(upstreamBody({ type: 'openai' }, 'x', 10, images).messages[1].content[0].image_url.url, /^data:image\/jpeg;base64,QUJD$/);
   assert.equal(validImages([{ mimeType: 'image/svg+xml', data: 'QUJD' }]), false); assert.equal(validImages('x'), false);
 });
-test('one failed page does not stop others, and an earlier result survives expired links', async t => {
+test('failed parts stay separate and earlier good parts survive', async t => {
   t.after(() => installReportTransport(undefined));
-  let expired = false;
-  installReportTransport(async (_path, options) => { const { covers } = JSON.parse(options.body); return Response.json(expired ? { loaded: 0, missing: [] } : { loaded: covers.length, missing: [], image: 'QUJD', preview: 'QUJD', sample: covers.map((_, i) => i).slice(0, 12), sheets: ['QUJD', 'QUJD'] }); });
-  let calls = 0;
-  const analyze = async (prompt, images) => { if (/execution quality/.test(prompt)) { assert.equal(images.length, 2); return quality; } assert.equal(images.length, 1); return ++calls === 1 ? {} : answer; };
-  const first = await collectLayoutReviews({ businesses: [business('brand', 12), business('small', 5), { name: 'none', instagramHandle: '', instagramPosts: [] }], analyze });
+  let expired = false, input;
+  installReportTransport(async (path, options) => {
+    const body = JSON.parse(options.body);
+    if (path === '/api/apify') { input = body; return expired ? Response.json({ error: 'x' }, { status: 502 }) : Response.json({ items: [
+      ...titles.map((highlightTitle, i) => ({ type: 'highlight_tray', sourceUsername: 'brand', highlightId: `h${i}`, highlightTitle })), { type: 'highlight_tray', sourceUsername: 'brand', highlightId: 'h0', highlightTitle: titles[0] },
+      { type: 'status', username: 'small', status: 'no_highlights' }] }); }
+    return Response.json(expired ? { loaded: 0, missing: [] } : { loaded: body.covers.length, missing: [], image: 'QUJD', preview: 'QUJD', sample: body.covers.map((_, i) => i).slice(0, 12), sheets: ['QUJD', 'QUJD'] });
+  });
+  let calls = 0, blocked = false;
+  const analyze = async (prompt, images) => {
+    if (/highlight titles/.test(prompt)) { assert.equal(images.length, 0); return labels([['about', true], ['services', true], ['trust', true], ['contact', true], ['other', true]]); }
+    if (/execution quality/.test(prompt)) { assert.equal(images.length, 2); return quality; }
+    if (blocked) throw new Error('SAFETY');
+    return ++calls === 1 ? {} : answer;
+  };
+  const businesses = [business('brand', 12), business('small', 5), { name: 'none', instagramHandle: '', instagramPosts: [] }];
+  const first = await collectLayoutReviews({ businesses, analyze });
+  assert.equal(input.input.expandHighlightItems, false); assert.deepEqual(input.input.usernames, ['brand', 'small']);
   assert.deepEqual(first.reviews.map(item => item.status), ['reviewed', 'unavailable', 'unavailable']);
+  assert.deepEqual(first.reviews.map(item => item.highlights.status), ['reviewed', 'none', 'unavailable']);
+  assert.equal(first.reviews[0].highlights.items.length, 5);
   assert.equal(calls, 2); // The incomplete answer was asked again once.
-  assert.equal(layoutReviewFor(first, { instagramHandle: '@Brand' }).verdict, 'yes');
-  assert.equal(first.reviews[0].visualQuality.status, 'scored');
+  assert.equal(layoutReviewFor(first, { instagramHandle: '@Brand' }).harmony.verdict, 'yes');
+  blocked = true;
+  const partial = await collectLayoutReviews({ businesses: [businesses[0]], analyze });
+  assert.equal(partial.reviews[0].harmony, null); assert.equal(partial.reviews[0].visualQuality.status, 'scored');
   expired = true;
-  const second = await collectLayoutReviews({ businesses: [business('brand', 12)], analyze, previous: first });
+  const second = await collectLayoutReviews({ businesses: [businesses[0]], analyze, previous: { reviews: [{ ...first.reviews[0], verdict: 'yes', pattern: 'columns' }] } });
   assert.equal(second.reviews[0].status, 'reviewed'); assert.match(second.reviews[0].retryNote, /منقضی/);
+  assert.equal(second.reviews[0].highlights.status, 'reviewed'); assert.equal(second.reviews[0].pattern, undefined);
 });
-
+test('no highlight request is sent without a handle', async () => { assert.equal((await collectHighlightTitles(['', null])).size, 0); });
 test('quality sheets number every cover and stay within the image limit', async () => {
   const cover = await tile('#00f');
   const sheets = await composeSheets(Array(12).fill(cover));

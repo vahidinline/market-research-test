@@ -72,7 +72,11 @@ async function callUpstream(p, prompt, output, images) {
     content = data.choices?.[0]?.message?.content;
     complete = data.choices?.[0]?.finish_reason === 'stop';
   }
-  if (!complete || !content) throw fail(502, 'پاسخ مدل کامل نیست.');
+  if (!complete || !content) {
+    // The reason tells a safety stop apart from an output limit.
+    const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || data.stop_reason || data.choices?.[0]?.finish_reason;
+    throw fail(502, `پاسخ مدل کامل نیست${/^[A-Za-z_]{1,40}$/.test(reason || '') ? ` (${reason})` : ''}.`);
+  }
   return { content, usage: data.usage || data.usageMetadata || null };
 }
 export async function analyze(request, db) {
