@@ -178,18 +178,18 @@
     "id": "website",
     "label": "وب‌سایت",
     "weight": 0.25,
-    "definition": "سنجش عملکرد فنی، سئو و قابلیت‌های تبدیل مخاطب در وب‌سایت.",
+    "definition": "سنجش عملکرد فنی، SEO و قابلیت‌های تبدیل مخاطب در وب‌سایت.",
     "dependentVariables": [
       {
         "id": "seo_performance",
-        "label": "عملکرد سئو و رتبه‌بندی",
+        "label": "عملکرد SEO و رتبه‌بندی",
         "weight": 0.5,
         "independentVariables": [
           {
             "id": "technical_seo",
-            "label": "شاخص‌های سئوی فنی و داخلی",
+            "label": "شاخص‌های SEO فنی و داخلی",
             "weight": 1,
-            "evidenceSource": "گزارش آنالیز سئوی سایت",
+            "evidenceSource": "گزارش آنالیز SEO سایت",
             "scoring": {
               "type": "range",
               "min": 0,
@@ -223,11 +223,11 @@
           },
           {
             "id": "candidate_technical_seo_compliance",
-            "label": "تطبیق فنی سئو و اعتبار زیرساخت وب‌سایت",
+            "label": "تطبیق فنی SEO و اعتبار زیرساخت وب‌سایت",
             "definition": "سنجش سلامت فنی، داشتن نقشه سایت و HTTPS",
             "weight": 0.5,
             "reason": "نمایش استانداردهای فنی خود آژانس به عنوان نمونه‌کار",
-            "evidenceSource": "تحلیل گزارش‌های ابزارهای سئو توسط اپراتور",
+            "evidenceSource": "تحلیل گزارش‌های ابزارهای SEO توسط اپراتور",
             "scoring": {
               "type": "binary",
               "min": 0,

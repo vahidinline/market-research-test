@@ -29,7 +29,7 @@ export function measuredWebsiteScore(criterion, evidence) {
   if (criterion.id === 'technical_seo') {
     if (!Number.isFinite(seo.onPage)) return unavailable('نتیجه بررسی موارد صفحه موجود نیست.');
     const passed = Math.round(seo.onPage * 7 / 100);
-    return { rawScore: passed * 3 / 7, evidenceIds: ids, evidence: `در صفحه بررسی‌شده، ${passed} مورد از ۷ بررسی پایه سئو رعایت شده است. جزئیات در بخش ممیزی سئو آمده است. سرعت سایت، رتبه گوگل و عملکرد فرم‌ها در این امتیاز لحاظ نشده‌اند.` };
+    return { rawScore: passed * 3 / 7, evidenceIds: ids, evidence: `در صفحه بررسی‌شده، ${passed} مورد از ۷ بررسی پایه SEO رعایت شده است. جزئیات در بخش ممیزی SEO آمده است. سرعت سایت، رتبه گوگل و عملکرد فرم‌ها در این امتیاز لحاظ نشده‌اند.` };
   }
   if (seo.checks.https === false) return { rawScore: 0, evidenceIds: ids, evidence: 'صفحه نهایی از اتصال HTTPS استفاده نمی‌کند؛ شرط اتصال امن رعایت نشده است.' };
   if (seo.checks.sitemap !== true) return unavailable('در آدرس‌هایی که بررسی کردیم، نقشه سایت معتبری پیدا نشد. ممکن است نقشه سایت در آدرس دیگری باشد؛ بنابراین برای این معیار امتیازی ثبت نشده است.');

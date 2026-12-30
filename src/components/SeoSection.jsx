@@ -9,9 +9,9 @@ const readable = url => { try { const { hostname, pathname } = new URL(url); ret
 const priority = weight => weight >= 3 ? ['high', 'مهم'] : weight === 2 ? ['medium', 'متوسط'] : ['low', 'کم'];
 // A brand without a working site has no SEO at all; a site that only refuses our reader may be fine.
 const scoresZero = audit => ['no_website', 'unreachable'].includes(audit?.status);
-const missing = audit => audit?.status === 'no_website' ? 'وب‌سایت ندارد؛ نمره سئو صفر.'
-  : audit?.status === 'blocked' ? `سایت اجازه بررسی خودکار نداد${audit.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ این به معنی ضعف سئو نیست.`
-    : `سایت هنگام بررسی باز نشد${audit?.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ نمره سئو صفر.`;
+const missing = audit => audit?.status === 'no_website' ? 'وب‌سایت ندارد؛ نمره SEO صفر.'
+  : audit?.status === 'blocked' ? `سایت اجازه بررسی خودکار نداد${audit.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ این به معنی ضعف SEO نیست.`
+    : `سایت هنگام بررسی باز نشد${audit?.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ نمره SEO صفر.`;
 const External = ({ url, children }) => <a href={url} target="_blank" rel="noreferrer" dir="ltr">{children || readable(url)}</a>;
 
 function Speed({ audit }) {
@@ -86,18 +86,18 @@ export default function SeoSection({ seo, onRefresh }) {
   const [status, setStatus] = useState({ busy: false, text: '', error: '' });
   const refresh = async () => {
     setStatus({ busy: true, text: 'آماده‌سازی…', error: '' });
-    try { await onRefresh(text => setStatus({ busy: true, text, error: '' })); setSelected(0); setStatus({ busy: false, text: 'بررسی سئو به‌روز و ذخیره شد.', error: '' }); }
-    catch (error) { setStatus({ busy: false, text: '', error: error.message || 'بررسی سئو ناموفق بود.' }); }
+    try { await onRefresh(text => setStatus({ busy: true, text, error: '' })); setSelected(0); setStatus({ busy: false, text: 'بررسی SEO به‌روز و ذخیره شد.', error: '' }); }
+    catch (error) { setStatus({ busy: false, text: '', error: error.message || 'بررسی SEO ناموفق بود.' }); }
   };
   const site = seo?.sites?.[selected] || seo?.sites?.[0];
   return <div className="rd-grid seo-section">
     <section className="rd-panel rd-span-2">
-      <header><span>SEO OVERVIEW</span><h2>مقایسه سئو</h2></header>
-      {onRefresh && <button type="button" className="seo-refresh" onClick={refresh} disabled={status.busy}>{status.busy ? 'در حال بررسی…' : seo ? 'بررسی دوباره سئو' : 'اجرای بررسی سئو'}</button>}
+      <header><span>SEO OVERVIEW</span><h2>مقایسه SEO</h2></header>
+      {onRefresh && <button type="button" className="seo-refresh" onClick={refresh} disabled={status.busy}>{status.busy ? 'در حال بررسی…' : seo ? 'بررسی دوباره SEO' : 'اجرای بررسی SEO'}</button>}
       {onRefresh && <p className="seo-note">جست‌وجوی گوگل با Apify انجام می‌شود و هر بررسی هزینه کمی دارد.</p>}
       {status.text && <p role="status">{status.text}</p>}
       {status.error && <p role="alert" className="presentation-error">{status.error}</p>}
-      {!seo ? <p className="rd-empty">بررسی کامل سئو برای این گزارش هنوز اجرا نشده است.</p>
+      {!seo ? <p className="rd-empty">بررسی کامل SEO برای این گزارش هنوز اجرا نشده است.</p>
         : <div className="rd-table"><table className="seo-table"><thead><tr><th>کسب‌وکار</th><th>کلی</th><th>فنی</th><th>محتوا</th><th>سرعت موبایل</th><th>لینک خراب</th><th>صفحه خوانده‌شده</th><th>صفحه در نقشه سایت</th></tr></thead>
           <tbody>{seo.sites.map(({ name, isTarget, audit }) => <tr key={name}><td>{isTarget ? 'هدف · ' : ''}{name}</td>{audit?.status === 'audited'
             ? <><td>{score(audit.scores.overall)}</td><td>{score(audit.scores.technical)}</td><td>{score(audit.scores.content)}</td><td>{audit.pagespeed?.performance == null ? 'سنجیده نشد' : fa(audit.pagespeed.performance)}</td><td>{fa(audit.brokenLinks.length)} از {fa(audit.linksChecked)}</td><td>{fa(audit.pagesRead)}</td><td>{audit.sitemapUrls ? fa(audit.sitemapUrls) : 'پیدا نشد'}</td></>

@@ -137,3 +137,9 @@ test('missing data scores zero with its reason, and what no brand was scored on 
  const noSite=structuredClone(rows);Object.assign(read(noSite[1]).none,{rawScore:0,normalizedScore:0,status:'policy_zero'});
  assert.equal(comparableModel(three,noSite).factors[0].dependentVariables[0].independentVariables.length,2);
 });
+
+test('SEO is written in Latin letters without touching similar words, quotes or names', async () => {
+ const { displayTerms } = await import('../src/utils/plainLanguage.js');
+ assert.deepEqual(displayTerms({ label:'عملکرد سئو و رتبه', note:'سئوی فنی؛ مسئولیت‌پذیری', name:'آژانس سئو', _rawSources:{ caption:'سئو' } }),
+  { label:'عملکرد SEO و رتبه', note:'SEO فنی؛ مسئولیت‌پذیری', name:'آژانس سئو', _rawSources:{ caption:'سئو' } });
+});

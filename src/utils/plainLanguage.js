@@ -12,9 +12,19 @@ const replacements = [
  ['اعتبارسنجی', 'بررسی اعتبار'], ['مبتنی بر', 'بر اساس'], ['تبیین', 'توضیح'],
  ['هم‌راستایی', 'هماهنگی'], ['همراستایی', 'هماهنگی'], ['روبرک', 'راهنمای امتیازدهی'],
 ];
+// «سئو» is written SEO throughout the panel. Whole word only: «مسئولیت» contains the same letters.
+const seoWord = /(?<!\p{L})سئوی?(?!\p{L})/gu;
+// Quoted sources, addresses and brand names stay exactly as published.
+const quoted = new Set(['_rawSources', 'researchEvidence', 'evidenceRegistry', 'seoAudit', 'name', 'business', 'url', 'link', 'website', 'instagramHandle', 'bio', 'bestContent']);
+export function displayTerms(value) {
+  if (typeof value === 'string') return value.replace(seoWord, 'SEO');
+  if (Array.isArray(value)) return value.map(displayTerms);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, quoted.has(key) ? item : displayTerms(item)]));
+}
 export function plainText(value) {
   if (typeof value !== 'string') return value;
-  return replacements.reduce((text, [from, to]) => text.replaceAll(from, to), value);
+  return replacements.reduce((text, [from, to]) => text.replaceAll(from, to), value).replace(seoWord, 'SEO');
 }
 // Only human-facing fields: no IDs, URLs, source excerpts or numerical data.
 const prose = new Set(['label','definition','reason','rationale','description','title','classificationReason','customerDecisionImpact','customerSignal','overlapRisk','industryOverview','narrative','summary']);

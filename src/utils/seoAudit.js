@@ -95,7 +95,7 @@ export async function collectSearchVisibility({ target, businesses, analyze, ref
 
 export async function collectSeoAudit({ target, competitors = [], analyze, onProgress = () => {}, refresh = false }) {
   const businesses = [target, ...competitors];
-  onProgress('بررسی کامل سئوی وب‌سایت‌ها…');
+  onProgress('بررسی کامل SEO وب‌سایت‌ها…');
   const audits = mapConcurrent(businesses, 3, async business => {
     const url = clean(business.website);
     if (!url) return { status: 'no_website' };

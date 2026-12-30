@@ -5,7 +5,7 @@ import { completeCpmEstimates } from '../utils/cpmEstimates.js';
 import { comparableModel } from '../utils/cpm.js';
 import { measuredVisualScore } from '../utils/visualQuality.js';
 import { FIXED_SOCIAL_CRITERIA, FIXED_WEBSITE_CRITERIA, isBaseDigitalCriterion, VISUAL_REVIEW_NOTICE } from '../utils/socialCriteria.js';
-import { simplifyLabels } from '../utils/plainLanguage.js';
+import { displayTerms, simplifyLabels } from '../utils/plainLanguage.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -41,10 +41,10 @@ const TABS = [
   ['industry', 'صنعت و بازار'],
   ['directory', 'رقبا در یک نگاه'],
   ['competitors', 'پرونده رقبا'],
-  ['seo', 'سئو'],
+  ['seo', 'SEO'],
   ['comparison', 'تحلیل تطبیقی'],
   ['swot', 'SWOT'],
-  ['cpm', 'CPM مفصل'],
+  ['cpm', 'CPM'],
   ['maps', 'نقشه جایگاه'],
   ['strategy', 'پیشنهادات'],
   ['topics', 'موضوعات پرتکرار'],
@@ -99,7 +99,7 @@ const LABELS = {
   engagementRate: 'نرخ تعامل',
   ux: 'تجربه کاربری',
   deviceCompatibility: 'سازگاری موبایل',
-  seo: 'سئو',
+  seo: 'SEO',
   serviceCategorization: 'دسته‌بندی خدمات',
   onlineBooking: 'رزرو آنلاین',
   liveSupport: 'پشتیبانی زنده',
@@ -374,7 +374,7 @@ function SeoReport({ comp }) {
   return (
     <Panel
       kicker="SEO AUDIT · HTML EVIDENCE"
-      title={`ممیزی سئو ${comp.name}`}
+      title={`ممیزی SEO ${comp.name}`}
       info="امتیاز کلی از ۵۵٪ On-page و ۴۵٪ Technical محاسبه شده است.">
       <div className="seo-summary">
         <div>
@@ -390,7 +390,7 @@ function SeoReport({ comp }) {
           <strong>{formatScore100(seo.technical)}</strong>
         </div>
       </div>
-      {hasNoWorkingSite(comp) && <p>{comp.website ? 'سایت این برند باز نشد' : 'این برند وب‌سایت ندارد'}؛ نمره سئو صفر.</p>}
+      {hasNoWorkingSite(comp) && <p>{comp.website ? 'سایت این برند باز نشد' : 'این برند وب‌سایت ندارد'}؛ نمره SEO صفر.</p>}
       <div className="seo-checks">
         {[
           ['title', 'Title'],
@@ -1330,7 +1330,7 @@ export default function ResearchDashboard({
   activeTab,
   onTabChange,
 }) {
-  const data = useMemo(() => simplifyLabels(originalData), [originalData]);
+  const data = useMemo(() => displayTerms(simplifyLabels(originalData)), [originalData]);
   const { t } = useLanguage();
   const localizedTabs = TABS.map(([id]) => [id, t.dashboard.tabs[id]]);
   const [localTab, setLocalTab] = useState('industry');
