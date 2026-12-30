@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configureContentMix, contentMixSummary, contentMixText, measuredContentMix, mixPosts, readLabels, readTopics, reviewContentMix } from '../src/utils/contentMix.js';
+import { captionEnds, configureContentMix, contentMixSummary, contentMixText, measuredContentMix, mixPosts, readLabels, readTopics, reviewContentMix } from '../src/utils/contentMix.js';
 import { calculateCpmRow } from '../src/utils/cpm.js';
 
 const topics = Array.from({ length: 8 }, (_, i) => `موضوع ${i + 1}`);
@@ -15,9 +15,10 @@ test('full variety scores three; a page of only reels with one goal and one topi
   const flat = contentMixSummary(mix, review(repeat(30, () => ['videos', 'engagement', 1])));
   assert.deepEqual(flat.parts, { format: 0, goal: 1 / 3, topic: 0.2 }); assert.equal(flat.rawScore, 0.53);
 });
-test('a single stray post does not count as variety', () => {
+test('a single stray post adds no format and only a small part of a goal or topic', () => {
   const data = contentMixSummary(mix, review([...repeat(29, () => ['videos', 'other', null]), ['photos', 'sales', 2]]));
-  assert.equal(data.rawScore, 0); assert.equal(data.formats.photos, 1);
+  assert.equal(data.parts.format, 0); assert.equal(data.formats.photos, 1);
+  assert.equal(data.rawScore, 0.21); // a third of the sales mark and half of one topic
 });
 test('labels must cover every post and stay inside the shared lists', () => {
   const business = { name: 'A', instagramHandle: 'a', instagramPosts: [{ caption: 'x', type: 'Sidecar', url: 'u1' }, { caption: 'y', type: 'Video', url: 'u2' }, { error: 'blocked' }] };
@@ -40,4 +41,9 @@ test('the counted score replaces the model score only when the review exists', (
 });
 test('brands without posts are left out and no posts at all makes no request', async () => {
   assert.equal(await reviewContentMix({ target: {}, businesses: [{ name: 'A' }], run: () => assert.fail(), map: null }), null);
+});
+test('the closing question of a long caption reaches the model, its hashtags do not', () => {
+  const text = captionEnds({ caption: `${'متن '.repeat(400)} تو کدام را انتخاب می‌کنی؟ #کتاب #خودآگاهی` });
+  assert.match(text, /انتخاب می‌کنی؟$/); assert.ok(text.length < 600);
+  assert.equal(captionEnds({ caption: '#کتاب #رشد' }), '#کتاب #رشد');
 });
