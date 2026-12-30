@@ -3,11 +3,10 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { database, closeDatabase } from './store.mjs';
 import { bootstrap } from './auth.mjs';
 import { api } from './api.mjs';
+import { sendResponse } from './http-utils.mjs';
 if (!/^[a-f0-9]{64}$/i.test(process.env.APP_ENCRYPTION_KEY || '')) throw new Error('APP_ENCRYPTION_KEY must be 64 hex characters.');
 const dev = process.argv.includes('--dev');
 const db = await database();
@@ -34,8 +33,7 @@ const server = http.createServer(async (req, res) => {
       for (const [k,v] of Object.entries(req.headers)) if (v != null && !['content-length','content-encoding'].includes(k)) headers.set(k, String(v));
       const request = new Request(url, { method: req.method, headers, ...(!['GET','HEAD'].includes(req.method) ? { body } : {}) });
       const response = await api(request, db);
-      res.writeHead(response.status, Object.fromEntries(response.headers));
-      if (response.body) await pipeline(Readable.fromWeb(response.body), res); else res.end();
+      await sendResponse(req, res, response);
       return;
     }
     if (vite) { vite.middlewares(req, res); return; }

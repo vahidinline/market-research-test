@@ -2,8 +2,21 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 export const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 export const fail = (status, message) => Object.assign(new Error(message), { status });
+// Saved reports reach tens of megabytes as JSON, too slow for a normal connection without compression.
+export async function sendResponse(req, res, response) {
+  const headers = Object.fromEntries(response.headers);
+  const compress = response.body && /^application\/json/.test(headers['content-type'] || '') && !headers['content-encoding']
+    && /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?(?:,|\s|$))/i.test(String(req.headers['accept-encoding'] || ''));
+  if (compress) { delete headers['content-length']; headers['content-encoding'] = 'gzip'; headers.vary = 'accept-encoding'; }
+  res.writeHead(response.status, headers);
+  if (!response.body) { res.end(); return; }
+  await pipeline([Readable.fromWeb(response.body), ...(compress ? [createGzip()] : []), res]);
+}
 export function privateAddress(address) {
   const a = address.toLowerCase();
   if (a.includes(':')) return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || a.startsWith('fe') || a.startsWith('ff') || a.startsWith('::ffff:') || a.startsWith('2001:db8:');

@@ -2,7 +2,8 @@ import { withDeadline } from './deadline.js';
 const randomId = () => (crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 
-async function projectRequest(url, init = {}) {
+const FULL_REPORT_TIMEOUT = 90000; // A full report is several megabytes even when compressed.
+async function projectRequest(url, init = {}, timeout = init.method === 'POST' ? 60000 : 15000) {
   return withDeadline(async (signal) => {
     const response = await fetch(url, { ...init, signal });
     const data = await response.json().catch((error) => {
@@ -10,7 +11,7 @@ async function projectRequest(url, init = {}) {
       throw error;
     });
     return { response, data };
-  }, init.method === 'POST' ? 60000 : 15000, 'مهلت ارتباط با ذخیره‌سازی سرور تمام شد.');
+  }, timeout, 'مهلت ارتباط با ذخیره‌سازی سرور تمام شد.');
 }
 
 export async function encodeProjectRequest(item) {
@@ -181,7 +182,7 @@ export async function loadProject(id) {
   return (await loadProjectRecord(id))?.snapshot || null;
 }
 export async function loadProjectRecord(id, lightweight = false) {
-  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}&lightweight=${lightweight}`, { cache: 'no-store' });
+  const { response, data } = await projectRequest(`/api/projects?id=${encodeURIComponent(id)}&lightweight=${lightweight}`, { cache: 'no-store' }, FULL_REPORT_TIMEOUT);
   if (!response.ok) throw new Error(data.error || 'بارگذاری پروژه ناموفق بود.');
   return data;
 }
@@ -189,7 +190,7 @@ export async function loadOwnerProjectRecord(id, token) {
   const query = new URLSearchParams({ id, token });
   const { response, data } = await projectRequest(`/api/projects?${query}`, {
     headers: { accept: 'application/json' }, cache: 'no-store',
-  });
+  }, FULL_REPORT_TIMEOUT);
   if (!response.ok) throw new Error(data.error || 'بارگذاری پنل ناموفق بود.');
   return data;
 }
