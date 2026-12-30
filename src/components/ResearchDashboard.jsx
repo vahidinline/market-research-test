@@ -364,25 +364,18 @@ function Directory({ data }) {
     </Panel>
   );
 }
+// No site, or one that failed every attempt: website and SEO are a plain zero.
+const hasNoWorkingSite = (comp) => !comp?.website || ['not_found', 'inactive', 'absent'].includes(comp.websiteAnalytics?.status);
 function SeoReport({ comp }) {
-  const seo = comp?.websiteAnalytics?.seo;
-  if (!seo)
-    return (
-      <Panel
-        kicker="SEO AUDIT"
-        title="ممیزی سئو"
-        info="ممیزی از HTML قابل دسترس سایت انجام می‌شود؛ داده Off-page بدون منبع تخصصی محاسبه نمی‌شود.">
-        <Empty>
-          برای این سایت داده HTML دریافت نشده و ممیزی سئو انجام نشده است.
-        </Empty>
-      </Panel>
-    );
+  const seo = hasNoWorkingSite(comp) ? { overall: 0, onPage: 0, technical: 0 } : comp?.websiteAnalytics?.seo;
+  // Why a site has no audit is explained in the website panel and the SEO tab.
+  if (seo?.overall == null) return null;
   const checks = seo.checks || {};
   return (
     <Panel
       kicker="SEO AUDIT · HTML EVIDENCE"
       title={`ممیزی سئو ${comp.name}`}
-      info="امتیاز کلی از ۵۵٪ On-page و ۴۵٪ Technical محاسبه شده است. Off-page فعلاً منبع داده ندارد.">
+      info="امتیاز کلی از ۵۵٪ On-page و ۴۵٪ Technical محاسبه شده است.">
       <div className="seo-summary">
         <div>
           <span>کلی</span>
@@ -396,11 +389,8 @@ function SeoReport({ comp }) {
           <span>Technical</span>
           <strong>{formatScore100(seo.technical)}</strong>
         </div>
-        <div>
-          <span>Off-page</span>
-          <strong>نامشخص</strong>
-        </div>
       </div>
+      {hasNoWorkingSite(comp) && <p>{comp.website ? 'سایت این برند باز نشد' : 'این برند وب‌سایت ندارد'}؛ نمره سئو صفر.</p>}
       <div className="seo-checks">
         {[
           ['title', 'Title'],
@@ -411,11 +401,10 @@ function SeoReport({ comp }) {
           ['https', 'HTTPS'],
           ['robots', 'robots.txt'],
           ['sitemap', 'sitemap.xml'],
-        ].map(([key, label]) => (
+        ].filter(([key]) => checks[key] != null).map(([key, label]) => (
           <span key={key}>
             {label}:{' '}
-            {checks[key] == null ? 'بررسی نامشخص'
-              : checks[key] === true || (key === 'h1' && checks[key] === 1) || (['title', 'description'].includes(key) && Boolean(checks[key]))
+            {checks[key] === true || (key === 'h1' && checks[key] === 1) || (['title', 'description'].includes(key) && Boolean(checks[key]))
                 ? '✓' : 'رعایت نشده'}
           </span>
         ))}
@@ -432,6 +421,25 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
   };
   const ig = comp.instagramAnalytics || {};
   const web = comp.websiteAnalytics || {};
+  // Only what was actually reviewed gets a card; the reason posts are missing is shown once above.
+  const reviewedText = {
+    visualQuality: visual ? `${visual.rawScore} از ۳ — ${visual.evidence}` : '',
+    highlights: highlightSummary(layoutReview?.highlights),
+    layout: layoutSummary(layoutReview),
+  };
+  const contentCards = ['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map((key) => {
+    const visualOnly = ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key);
+    // Without posts there is nothing to say about their topics or captions.
+    if (ig.collection?.message && ['scriptTopic', 'captions'].includes(key)) return [key, ''];
+    return [key, visualOnly ? reviewedText[key] || (estimatesEnabled ? visualAdvice(key) : '') : ig.contentAnalysis?.[key]];
+  }).filter(([, value]) => value);
+  const websiteFacts = hasNoWorkingSite(comp) ? [['امتیاز وب‌سایت', '0/100'], ['SEO', '0/100']] : [
+    ['UX', web.uxScore == null ? null : `${web.uxScore}/10`],
+    ['Mobile', web.mobileFriendly == null ? null : state(web.mobileFriendly, 'مناسب', 'نیازمند بهبود')],
+    ['SEO', web.seoScore == null && web.seoStatus === 'ممیزی نشده' ? null : web.seoStatus],
+    ['رزرو آنلاین', web.onlineBooking == null ? null : state(web.onlineBooking, 'فعال', 'غیرفعال')],
+    ['پشتیبانی', web.liveSupport == null ? null : state(web.liveSupport, 'فعال', 'غیرفعال')],
+  ].filter(([, value]) => value);
   const verifiedFirst = ig.firstPostStatus === 'verified' ? ig.firstPost : null;
   return (
     <article className="rd-competitor">
@@ -449,10 +457,10 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
               'اطلاعات معرفی در دسترس نیست.'}
           </p>
         </div>
-        <strong>
-          {comp.overallScore ?? '—'}
+        {comp.overallScore != null && <strong>
+          {comp.overallScore}
           <small>/10</small>
-        </strong>
+        </strong>}
       </div>
       <div className="rd-grid">
         <Panel kicker="BUSINESS MODEL" title="مدل کسب‌وکار و خدمات">
@@ -479,36 +487,20 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
             </div>
           )}
           <dl className="rd-dl">
-            <div>
-              <dt>اولین پست کل پیج</dt>
-              <dd>{verifiedFirst ? date(verifiedFirst) : 'جمع‌آوری نشده'}</dd>
-            </div>
-            <div>
-              <dt>قدیمی‌ترین پست نمونه</dt>
-              <dd>{date(ig.oldestSampledPost)}</dd>
-            </div>
-            <div>
-              <dt>جدیدترین پست نمونه</dt>
-              <dd>{date(ig.lastPost)}</dd>
-            </div>
-            <div>
-              <dt>پست بررسی‌شده</dt>
-              <dd>{ig.postsAnalyzed ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>کل پست‌های پیج</dt>
-              <dd>{ig.totalPosts ?? comp.posts ?? '—'}</dd>
-            </div>
-            <div>
-              <dt>فالوور</dt>
-              <dd>{n(ig.followers ?? comp.followers)}</dd>
-            </div>
-            <div>
-              <dt>نرخ تعامل نمونه</dt>
-              <dd>
-                {ig.engagementRate == null ? 'نامشخص' : `${ig.engagementRate}%`}
-              </dd>
-            </div>
+            {[
+              ['اولین پست کل پیج', verifiedFirst && date(verifiedFirst)],
+              ['قدیمی‌ترین پست نمونه', ig.oldestSampledPost && date(ig.oldestSampledPost)],
+              ['جدیدترین پست نمونه', ig.lastPost && date(ig.lastPost)],
+              ['پست بررسی‌شده', ig.postsAnalyzed],
+              ['کل پست‌های پیج', ig.totalPosts ?? comp.posts],
+              ['فالوور', (ig.followers ?? comp.followers) == null ? null : n(ig.followers ?? comp.followers)],
+              ['نرخ تعامل نمونه', ig.engagementRate == null ? null : `${ig.engagementRate}%`],
+            ].filter(([, value]) => value != null && value !== '').map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
             {ig.medianLikes != null && (
               <div>
                 <dt>میانه لایک و نظر هر پست</dt>
@@ -533,14 +525,14 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           kicker="CONTENT AUDIT · SAMPLE"
           title="تحلیل محتوای Instagram">
           <div className="rd-analysis">
-            {['visualQuality', 'creativity', 'scriptTopic', 'captions', 'storytelling', 'bio', 'highlights', 'layout'].map(key => [key, key === 'layout' && layoutSummary(layoutReview) ? layoutSummary(layoutReview) : key === 'highlights' && highlightSummary(layoutReview?.highlights) ? highlightSummary(layoutReview.highlights) : key === 'visualQuality' && visual ? `${visual.rawScore} از ۳ — ${visual.evidence}` : ['visualQuality', 'creativity', 'storytelling', 'highlights', 'layout'].includes(key) ? (estimatesEnabled ? visualAdvice(key) : VISUAL_REVIEW_NOTICE) : ig.contentAnalysis?.[key] || ig.collection?.message || 'داده کافی برای بررسی این معیار ثبت نشده است.']).map(([key, value]) => (
+            {contentCards.map(([key, value]) => (
               <div key={key}>
                 <b>{LABELS[key] || key}</b>
                 <p>{value}</p>
               </div>
             ))}
           </div>
-          {!Object.keys(ig.contentAnalysis || {}).length && <Empty />}
+          {!contentCards.length && <Empty />}
           <div className="rd-format">
             {Object.entries(ig.mediaDistribution || {}).map(([key, value]) => (
               <PercentBar key={key} label={key} value={value} />
@@ -562,32 +554,10 @@ function Competitor({ comp, index, estimatesEnabled = false, estimateNarratives 
           kicker="WEBSITE AUDIT"
           title="تحلیل Website">
           {websiteNote(web.collection) && <p className="rd-ig-reason">{websiteNote(web.collection)}</p>}
-          <div className="rd-web">
-            <div>
-              <span>UX</span>
-              <strong>
-                {web.uxScore == null ? 'نامشخص' : `${web.uxScore}/10`}
-              </strong>
-            </div>
-            <div>
-              <span>Mobile</span>
-              <strong>
-                {state(web.mobileFriendly, 'مناسب', 'نیازمند بهبود')}
-              </strong>
-            </div>
-            <div>
-              <span>SEO</span>
-              <strong>{web.seoStatus || 'نامشخص'}</strong>
-            </div>
-            <div>
-              <span>رزرو آنلاین</span>
-              <strong>{state(web.onlineBooking, 'فعال', 'غیرفعال')}</strong>
-            </div>
-            <div>
-              <span>پشتیبانی</span>
-              <strong>{state(web.liveSupport, 'فعال', 'غیرفعال')}</strong>
-            </div>
-          </div>
+          {websiteFacts.length > 0 && <div className="rd-web">
+            {websiteFacts.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}
+          </div>}
+          {!websiteFacts.length && !web.narrative && <Empty />}
           {web.narrative && (
             <p
               className="rd-narrative"

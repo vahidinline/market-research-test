@@ -79,7 +79,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
         ...(hasWebsiteEvidence ? checked.websiteAnalytics || {} : {}),
         status: reviewedUnavailable ? presenceReview.status : websiteStatus,
         uxScore: hasWebsiteEvidence ? checked.websiteAnalytics?.uxScore ?? null : null,
-        narrative: reviewedUnavailable ? presenceReview.note : hasWebsiteEvidence ? competitor.websiteAnalytics?.narrative || '' : websiteUrl ? 'داده کافی برای ارزیابی وب‌سایت موجود نیست.' : result.researchMethodology ? 'آدرس وب‌سایت ثبت نشده؛ نمی‌توان گفت این کسب‌وکار وب‌سایت ندارد.' : 'این کسب‌وکار وب‌سایت ندارد.',
+        narrative: reviewedUnavailable ? presenceReview.note : hasWebsiteEvidence ? competitor.websiteAnalytics?.narrative || '' : websiteUrl ? 'داده کافی برای ارزیابی وب‌سایت موجود نیست.' : result.researchMethodology ? 'وب‌سایتی برای این برند ثبت نشده است؛ نمره صفر.' : 'این کسب‌وکار وب‌سایت ندارد.',
         mobileFriendly: result.researchMethodology ? null : hasWebsiteEvidence ? website ? website.mobileMeta ?? null : competitor.websiteAnalytics?.mobileFriendly ?? null : null,
         onlineBooking: hasWebsiteEvidence ? website ? website.hasBooking ?? null : competitor.websiteAnalytics?.onlineBooking ?? null : null,
         ...(website?.crawlStatus ? { collection: { status: website.crawlStatus, archivedAt: website.archivedAt || null, httpStatus: website.status ?? null } } : {}),
@@ -144,7 +144,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
       const score = row.factorScores.website?.score;
       const absent = !String(business.website || '').trim();
       const review = row.factorScores.website?.websiteReview;
-      const state = review ? review.note : absent ? result.researchMethodology ? 'آدرس وب‌سایت ثبت نشده؛ ارزیابی نشده است.' : 'وب‌سایت ندارد؛ امتیاز صفر.' : score == null ? 'وب‌سایت ثبت شده، اما شواهد کافی برای امتیازدهی موجود نیست.' : `امتیاز وب‌سایت بر اساس داده بررسی‌شده: ${Math.round(score * 100)}/100.`;
+      const state = review ? review.note : absent ? result.researchMethodology ? 'وب‌سایتی برای این برند ثبت نشده است؛ نمره صفر.' : 'وب‌سایت ندارد؛ امتیاز صفر.' : score == null ? 'وب‌سایت ثبت شده، اما شواهد کافی برای امتیازدهی موجود نیست.' : `امتیاز وب‌سایت بر اساس داده بررسی‌شده: ${Math.round(score * 100)}/100.`;
       return `${business.name}: ${state}`;
     }).join(' ') };
     result.positioningMaps = reportPositioningMaps(result);

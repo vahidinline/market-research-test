@@ -7,9 +7,11 @@ const percent = value => `${fa(Math.round(value * 100))}٪`;
 const seconds = ms => `${fa(ms / 1000)} ثانیه`;
 const readable = url => { try { const { hostname, pathname } = new URL(url); return hostname.replace(/^www\./, '') + decodeURI(pathname); } catch { return url; } };
 const priority = weight => weight >= 3 ? ['high', 'مهم'] : weight === 2 ? ['medium', 'متوسط'] : ['low', 'کم'];
-const missing = audit => audit?.status === 'no_website' ? 'وب‌سایتی برای این کسب‌وکار ثبت یا پیدا نشد؛ سئو قابل بررسی نیست.'
+// A brand without a working site has no SEO at all; a site that only refuses our reader may be fine.
+const scoresZero = audit => ['no_website', 'unreachable'].includes(audit?.status);
+const missing = audit => audit?.status === 'no_website' ? 'وب‌سایت ندارد؛ نمره سئو صفر.'
   : audit?.status === 'blocked' ? `سایت اجازه بررسی خودکار نداد${audit.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ این به معنی ضعف سئو نیست.`
-    : `سایت هنگام بررسی باز نشد${audit?.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ سئو سنجیده نشد.`;
+    : `سایت هنگام بررسی باز نشد${audit?.httpStatus ? ` (کد ${fa(audit.httpStatus)})` : ''}؛ نمره سئو صفر.`;
 const External = ({ url, children }) => <a href={url} target="_blank" rel="noreferrer" dir="ltr">{children || readable(url)}</a>;
 
 function Speed({ audit }) {
@@ -71,8 +73,8 @@ function Rankings({ visibility }) {
   const videos = visibility.terms.filter(item => item.videoResults > item.resultsSeen / 2);
   return <>
     <div className="rd-table"><table className="seo-table"><thead><tr><th>عبارت جست‌وجو</th>{names.map(name => <th key={name}>{name}</th>)}<th>نتیجه اول</th></tr></thead>
-      <tbody>{visibility.terms.map(item => <tr key={item.term}><td>{item.term}</td>{item.positions.map(row => <td key={row.name}>{row.position ? <External url={row.url}>{fa(row.position)}</External> : '—'}</td>)}<td>{item.leader && <External url={item.leader.url}>{item.leader.host}</External>}</td></tr>)}</tbody></table></div>
-    <p className="seo-note">«—» یعنی در نتایج صفحه اول این جست‌وجو دیده نشد. رتبه با زمان، شهر و سابقه کاربر تغییر می‌کند.</p>
+      <tbody>{visibility.terms.map(item => <tr key={item.term}><td>{item.term}</td>{item.positions.map(row => <td key={row.name}>{row.position ? <External url={row.url}>{fa(row.position)}</External> : 'دیده نشد'}</td>)}<td>{item.leader && <External url={item.leader.url}>{item.leader.host}</External>}</td></tr>)}</tbody></table></div>
+    <p className="seo-note">«دیده نشد» یعنی برند در نتایج صفحه اول این جست‌وجو نبود. رتبه با زمان، شهر و سابقه کاربر تغییر می‌کند.</p>
     {videos.length > 0 && <p>در {videos.map(item => `«${item.term}»`).join(' و ')} بیشتر نتیجه‌ها ویدئو است؛ برای این موضوع‌ها ویدئوی یوتیوب احتمالاً بیشتر از صفحه متنی دیده می‌شود.</p>}
     <OtherSites title="سایت‌های معرفی متخصص و کسب‌وکار" note="این‌ها رقیب نیستند؛ اگر شرایطشان با خدمت شما جور است، ثبت شدن در آن‌ها راهی برای دیده شدن در همین جست‌وجوهاست." sites={visibility.otherSites.filter(site => site.kind === 'directory')} />
     <OtherSites title="سایت‌های دیگری که دیده شدند" note="برای یافتن رقیب تازه از این فهرست کمک بگیرید؛ رقیب بودن آن‌ها تأیید نشده است." sites={visibility.otherSites.filter(site => site.kind !== 'directory')} />
@@ -98,8 +100,9 @@ export default function SeoSection({ seo, onRefresh }) {
       {!seo ? <p className="rd-empty">بررسی کامل سئو برای این گزارش هنوز اجرا نشده است.</p>
         : <div className="rd-table"><table className="seo-table"><thead><tr><th>کسب‌وکار</th><th>کلی</th><th>فنی</th><th>محتوا</th><th>سرعت موبایل</th><th>لینک خراب</th><th>صفحه خوانده‌شده</th><th>صفحه در نقشه سایت</th></tr></thead>
           <tbody>{seo.sites.map(({ name, isTarget, audit }) => <tr key={name}><td>{isTarget ? 'هدف · ' : ''}{name}</td>{audit?.status === 'audited'
-            ? <><td>{score(audit.scores.overall)}</td><td>{score(audit.scores.technical)}</td><td>{score(audit.scores.content)}</td><td>{score(audit.pagespeed?.performance)}</td><td>{fa(audit.brokenLinks.length)} از {fa(audit.linksChecked)}</td><td>{fa(audit.pagesRead)}</td><td>{audit.sitemapUrls ? fa(audit.sitemapUrls) : 'پیدا نشد'}</td></>
-            : <td colSpan={7}>{missing(audit)}</td>}</tr>)}</tbody></table></div>}
+            ? <><td>{score(audit.scores.overall)}</td><td>{score(audit.scores.technical)}</td><td>{score(audit.scores.content)}</td><td>{audit.pagespeed?.performance == null ? 'سنجیده نشد' : fa(audit.pagespeed.performance)}</td><td>{fa(audit.brokenLinks.length)} از {fa(audit.linksChecked)}</td><td>{fa(audit.pagesRead)}</td><td>{audit.sitemapUrls ? fa(audit.sitemapUrls) : 'پیدا نشد'}</td></>
+            : scoresZero(audit) ? <><td>{fa(0)}</td><td>{fa(0)}</td><td>{fa(0)}</td><td colSpan={4}>{missing(audit)}</td></>
+              : <td colSpan={7}>{missing(audit)}</td>}</tr>)}</tbody></table></div>}
       {seo && <p className="seo-note">امتیاز، میانگین وزنی همان مواردی است که سنجیده شده‌اند؛ تا ۲۰ صفحه از هر سایت خوانده می‌شود. این امتیاز رتبه گوگل را پیش‌بینی نمی‌کند. بک‌لینک و میزان جست‌وجوی ماهانه به منبع پولی نیاز دارند و سنجیده نشده‌اند.</p>}
     </section>
     {seo && <section className="rd-panel rd-span-2">
