@@ -975,7 +975,7 @@ function Cpm({ data }) {
       <FactorOverviews data={data} />
       <DynamicCpm data={data} />
       <Panel title="شاخص‌های پایه و تکمیلی سوشال" info="شاخص‌های پایه ثابت‌اند. افزوده‌های گزارش مرجع در مرحله تأیید قابل تغییرند. نبود تصویر یا ویدئو به معنی کیفیت پایین نیست.">
-        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : item.id === 'visual_quality' ? 'فقط از روی کاور پست‌ها و با چهار سنجه یکسان برای همه برندها امتیاز می‌گیرد؛ بدون بررسی عکس، بدون امتیاز می‌ماند.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
+        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.filter(item => data.cpmModel.digitalCriteriaVersion !== 2 || data.cpmModel.factors.some(factor => factor.dependentVariables.some(group => group.independentVariables.some(criterion => criterion.id === item.id)))).map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : item.id === 'visual_quality' ? 'فقط از روی کاور پست‌ها و با چهار سنجه یکسان برای همه برندها امتیاز می‌گیرد؛ بدون بررسی عکس، بدون امتیاز می‌ماند.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
         {data.cpmModel.digitalCriteriaVersion !== 2 && <p>این گزارش با مدل قبلی امتیازدهی شده است. شاخص‌های ثابت اینجا نمایش داده می‌شوند؛ امتیازها و وزن‌های تأییدشده گزارش تغییر نکرده‌اند.</p>}
       </Panel>
       <Panel title="شاخص‌های وب‌سایت مطابق نمونه مرجع">
@@ -1103,7 +1103,7 @@ function Maps({ data }) {
             </ResponsiveContainer>
             <p>
               {map.xAxis} × {map.yAxis}
-              {isCpmMap ? estimatedMap ? ' · مطابق جدول CPM تکمیل‌شده با برآورد' : ' · استخراج مستقیم از CPM تأییدشده' : ''}
+              {isCpmMap ? estimatedMap ? ' · مطابق جدول CPM تکمیل‌شده با برآورد' : points.some(point => point.estimated) ? ' · امتیازهای موجود از CPM تأییدشده؛ برای محورهای بدون امتیاز، برآورد ≈ از میانه سایر برندها' : ' · استخراج مستقیم از CPM تأییدشده' : ''}
             </p>
             {points.length > 0 && (
               <div className="rd-map-table rd-table">
@@ -1126,7 +1126,7 @@ function Maps({ data }) {
                         </td>
                         <td>{Number(point.x).toFixed(isCpmMap ? 2 : 0)}</td>
                         <td>{Number(point.y).toFixed(isCpmMap ? 2 : 0)}</td>
-                        <td>{point.isTarget ? 'برند هدف' : 'رقیب'}</td>
+                        <td>{point.isTarget ? 'برند هدف' : 'رقیب'}{point.limitedData ? ' · داده محدود' : ''}</td>
                       </tr>
                     ))}
                   </tbody>

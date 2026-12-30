@@ -1,4 +1,5 @@
 import { restoreSocialCriteria, isBaseDigitalCriterion, fixedDigitalCriterion, isFixedDigitalGroup, VISUAL_REVIEW_NOTICE } from '../utils/socialCriteria.js';
+import { dropUnscorableCriteria } from '../utils/measurability.js';
 import { simplifyLabels } from '../utils/plainLanguage.js';
 import { useMemo, useState } from 'react';
 import { CheckCircle2, LockKeyhole, Plus, Trash2 } from 'lucide-react';
@@ -32,7 +33,7 @@ function MainFactorWeights({ factors, onChange }) {
 
 export default function CpmApproval({ model, versions = [], target, onApprove, onCancel, onSaveDraft }) {
   const [draft, setDraft] = useState(() => {
-    const initial = restoreSocialCriteria(simplifyLabels(model));
+    const initial = dropUnscorableCriteria(restoreSocialCriteria(simplifyLabels(model)));
     initial.factorCandidatePool = (initial.factorCandidatePool || []).map((candidate) => ({
       ...candidate,
       status: candidate.alreadyIncluded ? 'included' : candidate.status || 'review',
@@ -136,7 +137,7 @@ export default function CpmApproval({ model, versions = [], target, onApprove, o
 
     {!!versions.length && <section className="cpm-toolbar"><label>بازیابی نسخهٔ شاخص‌ها <select defaultValue="" onChange={(event) => {
       const version = versions.find(item => item.id === event.target.value);
-      if (version) { setDraft(clone(version.model)); setDirty(true); setError(''); }
+      if (version) { setDraft(dropUnscorableCriteria(version.model)); setDirty(true); setError(''); }
     }}><option value="" disabled>انتخاب نسخهٔ ذخیره‌شده</option>{versions.filter(version => ['proposed', 'ready_for_review', 'edited', 'approved'].includes(version.status)).map((version, index) => <option key={version.id} value={version.id}>نسخه {index + 1} · {({ proposed: 'پیشنهادی', ready_for_review: 'آماده بررسی', edited: 'ویرایش‌شده', approved: 'تأییدشده' })[version.status]} · {new Date(version.createdAt).toLocaleString('fa-IR')}</option>)}</select></label></section>}
     <section className="cpm-toolbar">
       <div><WeightSummary items={draft.factors} label="مجموع وزن فاکتورهای ثابت"/><small>{draft.factors.length} فاکتور ثابت · {criterionCount} معیار</small></div>
@@ -145,6 +146,12 @@ export default function CpmApproval({ model, versions = [], target, onApprove, o
     </section>
 
     <MainFactorWeights factors={draft.factors} onChange={change}/>
+
+    {!!draft.removedCriteria?.length && <section className="cpm-approval-panel">
+      <h2>شاخص‌های کنار گذاشته‌شده</h2>
+      <p>شاخص‌های پیشنهادی روی داده واقعی {draft.pilotBrands} برند آزمایش شدند. این موارد قابل سنجش نبودند یا معیار مقایسه مشتری نبودند و وارد مدل نشدند.</p>
+      {draft.removedCriteria.map(item => <p key={`${item.factorId}-${item.id}`}><b>{item.label}</b> — {item.reason}</p>)}
+    </section>}
 
     <CandidatePool model={draft} onDecision={decideCandidate} onUpdate={updateCandidate}/>
 
@@ -182,6 +189,8 @@ export default function CpmApproval({ model, versions = [], target, onApprove, o
               <input placeholder="تعریف معیار" value={criterion.definition || ''} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].definition = event.target.value; })}/>
               <input placeholder="دلیل و مبنای انتخاب" value={criterion.reason || ''} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].reason = event.target.value; })}/>
               <div className="cpm-scoring"><label>نوع<select value={criterion.scoring.type} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].scoring.type = event.target.value; })}><option value="binary">صفر و یک</option><option value="range">بازه</option><option value="count">تعداد</option><option value="percentage">درصد</option><option value="rubric">راهنمای امتیازدهی</option></select></label><label>حداقل<input type="number" value={criterion.scoring.min} disabled={criterion.scoring.type === 'binary'} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].scoring.min = Number(event.target.value); })}/></label><label>حداکثر<input type="number" value={criterion.scoring.max} disabled={criterion.scoring.type === 'binary'} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].scoring.max = Number(event.target.value); })}/></label><label>روش هم‌مقیاس‌کردن امتیازها<select value={criterion.scoring.normalization || 'min-max'} onChange={(event) => change((next) => { next.factors[factorIndex].dependentVariables[dependentIndex].independentVariables[criterionIndex].scoring.normalization = event.target.value; })}><option value="min-max">Min-Max</option><option value="ratio">Ratio</option></select></label></div>
+              {criterion.customerQuestion && <p><strong>سؤال مشتری هنگام مقایسه:</strong> {criterion.customerQuestion}</p>}
+              <Measurability value={criterion.measurability}/>
               <small>منبع پیشنهادی: {criterion.evidenceSource || 'تعریف نشده'}</small>
             </div>)}
           </div>
@@ -204,6 +213,11 @@ export default function CpmApproval({ model, versions = [], target, onApprove, o
   </div>;
 }
 
+function Measurability({ value }) {
+  if (!value) return null;
+  return <p className={value.passed ? undefined : 'cpm-overlap'}><strong>قابلیت سنجش:</strong> {value.visual ? 'به دیدن عکس یا ویدئو نیاز دارد؛ امتیاز نمی‌گیرد.' : !value.passed ? 'با متن سایت، پست‌ها و آمار صفحه قابل سنجش نیست.' : value.mentioned == null ? 'قابل سنجش است.' : `قابل سنجش است. از ${value.tested} برند آزمایش‌شده، ${value.mentioned} برند نشانه‌ای از آن دارند و بقیه نمره صفر می‌گیرند.`}</p>;
+}
+
 function CandidatePool({ model, onDecision, onUpdate }) {
   const factors = model.factors || [];
   const candidates = model.factorCandidatePool || [];
@@ -215,6 +229,7 @@ function CandidatePool({ model, onDecision, onUpdate }) {
       <p><strong>اثر بر تصمیم:</strong> {candidate.customerDecisionImpact || 'توضیح داده نشده'}</p>
       <p><strong>سیگنال مشتری:</strong> {candidate.customerSignal || 'توضیح داده نشده'}</p>
       <p><strong>منطق طبقه‌بندی:</strong> {candidate.classificationReason || '—'}</p>
+      <Measurability value={candidate.measurability}/>
       {candidate.overlapRisk && <p className="cpm-overlap"><strong>ریسک هم‌پوشانی:</strong> {candidate.overlapRisk}</p>}
       {!!candidate.evidence?.length && <div className="cpm-evidence">{candidate.evidence.map((item, evidenceIndex) => <span key={evidenceIndex}>{item}</span>)}</div>}
       {candidate.existingPath && <p className="cpm-existing-path">مسیر: {candidate.existingPath}</p>}

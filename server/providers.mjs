@@ -35,7 +35,9 @@ export async function providers(request, db) {
 }
 // Images reach the model as extra parts; text-only requests keep their old shape.
 export function upstreamBody(p, prompt, output, images = []) {
-  if (p.type === 'gemini') return { contents: [{ role: 'user', parts: [...images.map(x => ({ inline_data: { mime_type: x.mimeType, data: x.data } })), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: output } };
+  if (p.type === 'gemini') return { contents: [{ role: 'user', parts: [...images.map(x => ({ inline_data: { mime_type: x.mimeType, data: x.data } })), { text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: output,
+    // Thought summaries keep the stream active while the model thinks; callUpstream drops them.
+    ...(/^gemini-(2\.5|[3-9])/.test(p.model || '') ? { thinkingConfig: { includeThoughts: true } } : {}) } };
   if (p.type === 'anthropic') return { model: p.model, max_tokens: output, system: 'Return only valid JSON.', messages: [{ role: 'user', content: images.length
     ? [...images.map(x => ({ type: 'image', source: { type: 'base64', media_type: x.mimeType, data: x.data } })), { type: 'text', text: prompt }] : prompt }] };
   return { model: p.model, max_tokens: output, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Return only valid JSON.' }, { role: 'user', content: images.length
@@ -43,12 +45,29 @@ export function upstreamBody(p, prompt, output, images = []) {
 }
 export const validImages = images => Array.isArray(images) && images.length <= 2 && images.every(x => x?.mimeType === 'image/jpeg' && typeof x.data === 'string' && x.data.length <= 4_000_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(x.data));
 const IMAGE_TOKENS = 3000; // Conservative reservation per image.
+// A silent connection to Gemini is closed after about a minute, so answers are
+// read as a stream and joined into the shape of one normal response.
+export function joinGeminiStream(raw) {
+  const parts = []; const result = {};
+  for (const event of raw.split(/\r?\n\r?\n/)) {
+    const data = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('');
+    if (!data) continue;
+    let chunk;
+    try { chunk = JSON.parse(data); } catch { continue; } // A cut-off event never carries a finish reason we keep.
+    const candidate = chunk.candidates?.[0];
+    parts.push(...(candidate?.content?.parts || []));
+    if (candidate?.finishReason) result.finishReason = candidate.finishReason;
+    if (chunk.usageMetadata) result.usageMetadata = chunk.usageMetadata;
+    if (chunk.promptFeedback) result.promptFeedback = chunk.promptFeedback;
+  }
+  return { candidates: [{ content: { parts }, finishReason: result.finishReason }], usageMetadata: result.usageMetadata, promptFeedback: result.promptFeedback };
+}
 async function callUpstream(p, prompt, output, images) {
   const key = decrypt(p.encryptedKey);
   let endpoint, headers;
   const body = upstreamBody(p, prompt, output, images);
   if (p.type === 'gemini') {
-    endpoint = `${p.baseUrl}/models/${encodeURIComponent(p.model)}:generateContent`;
+    endpoint = `${p.baseUrl}/models/${encodeURIComponent(p.model)}:streamGenerateContent?alt=sse`;
     headers = { 'x-goog-api-key': key };
   } else if (p.type === 'anthropic') {
     endpoint = p.baseUrl + '/messages'; headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
@@ -58,7 +77,7 @@ async function callUpstream(p, prompt, output, images) {
   await publicUrl(endpoint);
   const response = await fetch(endpoint, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(180000), redirect: 'error' });
-  const data = await response.json().catch(() => ({}));
+  const data = p.type === 'gemini' && response.ok ? joinGeminiStream(await response.text()) : await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(fail(response.status >= 500 ? 502 : response.status, 'خطای ارائه‌دهنده مدل (' + response.status + ').'),
     { retryAfter: Number(response.headers.get('retry-after')) || 60 });
   let content, complete;

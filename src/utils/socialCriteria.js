@@ -2,6 +2,8 @@ import { configureWebsiteScoring } from './websiteScoring.js';
 import { configureEngagementScoring } from './engagementScoring.js';
 import reference from './digitalCriteriaReference.json' with { type: 'json' };
 const visualIds = new Set(['visual_quality', 'candidate_creative_script_visual_quality', 'channel_structure']);
+// Only cover quality has an image review; no stage can score the other two.
+export const isUnscorableDigitalCriterion = criterion => visualIds.has(criterion?.id) && criterion.id !== 'visual_quality';
 export const DIGITAL_CRITERIA_GROUPS = reference;
 export const FIXED_SOCIAL_CRITERIA = reference[0].dependentVariables.flatMap(group => group.independentVariables.map(item => ({ ...item, key: item.id, groupId: group.id, groupLabel: group.label, requires: visualIds.has(item.id) ? 'visual' : 'text' })));
 export const FIXED_WEBSITE_CRITERIA = reference[1].dependentVariables.flatMap(group => group.independentVariables.map(item => ({ ...item, key: item.id, groupId: group.id, groupLabel: group.label, requires: 'text' })));
@@ -25,7 +27,7 @@ export function restoreSocialCriteria(model) {
     for (const group of factor.dependentVariables) for (const criterion of group.independentVariables) {
       if (fixedDigitalCriterion(criterion)) criterion.criteriaOrigin = isBaseDigitalCriterion(criterion) ? 'base' : 'reference_project';
     }
-    const required = template.dependentVariables.flatMap(group => group.independentVariables.filter(isBaseDigitalCriterion).map(c => c.id));
+    const required = template.dependentVariables.flatMap(group => group.independentVariables.filter(c => isBaseDigitalCriterion(c) && !isUnscorableDigitalCriterion(c)).map(c => c.id));
     const existingIds = factor.dependentVariables.flatMap(group => group.independentVariables.map(c => c.id));
     if (next.digitalCriteriaVersion === 2 && required.every(id => existingIds.includes(id)) && !existingIds.some(id => id.startsWith('fixed_social_'))) continue;
     next.previousDigitalFactors ||= {};

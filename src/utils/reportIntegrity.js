@@ -1,3 +1,4 @@
+import { failedSiteReview } from './website.js';
 import { reportPositioningMaps } from './positioningMaps.js';
 import { businessEvidence, sanitizeProfileAnalysis } from './researchEvidence.js';
 import { normalizeInstagramHandle, summarizeInstagramPosts } from './apify.js';
@@ -97,6 +98,10 @@ export function enforceReportIntegrity(analysis, profilesData) {
       ...(business.instagramData === undefined && business.instagramSummary === undefined ? { followers: competitor.followers ?? null, posts: competitor.posts ?? null, engagementRate: competitor.engagementRate ?? null, instagramAnalytics: competitor.instagramAnalytics || {} } : {}),
     };
   };
+  // Saved with the report, so the decision survives a reload without raw sources.
+  for (const review of businesses.map(failedSiteReview).filter(Boolean)) {
+    if (!result.websitePresenceReviews?.some(item => sameBusiness(item, review))) result.websitePresenceReviews = [...(result.websitePresenceReviews || []), review];
+  }
   result.targetAnalysis = result.targetAnalysis ? enrichAnalysis({ ...result.targetAnalysis, isTarget: true }) : null;
   result.competitorAnalysis = (result.competitorAnalysis || []).map(enrichAnalysis);
   // Directory is derived from the canonical detailed analyses. AI-generated

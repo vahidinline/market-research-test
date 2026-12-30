@@ -32,6 +32,27 @@ export function pageBodies(pages) {
 }
 const engagementMetrics = summary => summary?.engagementMethod === ENGAGEMENT_METHOD && summary.engagementRate != null
   ? { engagement: { method: ENGAGEMENT_METHOD, rate: summary.engagementRate, medianLikes: summary.medianLikes, medianComments: summary.medianComments, posts: summary.postsAnalyzed, hiddenLikePosts: summary.hiddenLikePosts } } : {};
+// Reach and collaborations are what a market sees of a brand beyond its offer.
+export function publicSignals(business = {}) {
+  const posts = business.instagramPosts || [];
+  if (!posts.length) return {};
+  const clean = value => String(value || '').replace(/^@/, '').replace(/[.]+$/, '').toLowerCase();
+  const own = clean(business.instagramHandle || business.instagramData?.username);
+  const bare = value => value.replace(/[^a-z0-9]/g, '');
+  const others = post => [...(post.mentions || []), ...(String(post.caption || '').match(/@[\w.]+/g) || []),
+    ...(post.taggedUsers || []).map(user => user?.username), ...(post.coauthorProducers || []).map(user => user?.username)]
+    // A second page of the same brand is not a collaboration.
+    .map(clean).filter(name => name && (!own || !(bare(name).includes(bare(own)) || (bare(name).length >= 5 && bare(own).includes(bare(name))))));
+  const linked = posts.map(others);
+  const views = posts.map(post => post.videoPlayCount ?? post.videoViewCount).filter(value => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+  return { publicSignals: {
+    postsReviewed: posts.length, postsWithOtherAccounts: linked.filter(names => names.length).length,
+    otherAccounts: [...new Set(linked.flat())].slice(0, 12), paidPartnershipPosts: posts.filter(post => post.paidPartnership === true).length,
+    medianVideoViews: views.length ? views[Math.floor(views.length / 2)] : null,
+  } };
+}
+const OFFER_PAGE = /service|product|price|pricing|plan|package|shop|store|course|about|faq|guarantee|portfolio|خدمات|محصول|قیمت|تعرفه|هزینه|پکیج|دوره|فروشگاه|درباره|سوال|سؤال|ضمانت|گارانتی|نمونه.?کار/i;
+const decoded = url => { try { return decodeURIComponent(url || ''); } catch { return String(url || ''); } };
 export function businessEvidence(business = {}) {
   const entries = []; const seen = new Set();
   const add = (channel, url, content, metrics = null) => {
@@ -42,7 +63,7 @@ export function businessEvidence(business = {}) {
   const profile = business.instagramData;
   // A failed lookup carries no facts about the business and is not evidence.
   const emptyFailure = profile?.error && !profile.biography && !profile.fullName && profile.followersCount == null;
-  if (profile && !emptyFailure) add('instagram', `https://www.instagram.com/${business.instagramHandle || profile.username}/`, profile.biography || profile.bio || profile.fullName, { followers: profile.followersCount ?? null, posts: profile.postsCount ?? null, ...engagementMetrics(business.instagramSummary) });
+  if (profile && !emptyFailure) add('instagram', `https://www.instagram.com/${business.instagramHandle || profile.username}/`, profile.biography || profile.bio || profile.fullName, { followers: profile.followersCount ?? null, posts: profile.postsCount ?? null, ...(profile.externalUrl ? { bioLink: text(profile.externalUrl, 200) } : {}), ...(profile.businessCategoryName || profile.categoryName ? { category: text(profile.businessCategoryName || profile.categoryName, 100) } : {}), ...(profile.isVerified != null ? { verified: Boolean(profile.isVerified) } : {}), ...publicSignals(business), ...engagementMetrics(business.instagramSummary) });
   for (const post of recentPosts(business.instagramPosts)) add('instagram', post.url, post.caption, { likes: postLikes(post), comments: postComments(post), views: post.videoViewCount ?? null, timestamp: post.timestamp ?? null });
   const pages = business.websiteData?.pages || [];
   const bodies = pageBodies(pages.slice(0, 6));
@@ -60,6 +81,11 @@ export function businessEvidence(business = {}) {
         bookingKeywordFound: Boolean(audit.hasBooking), contactKeywordFound: Boolean(audit.hasContact),
         mobileViewportFound: Boolean(audit.mobileMeta), interactionTested: false });
   }
+  // Pages about the offer beyond the first six. They come last so evidence IDs
+  // cited by saved reports keep pointing to the same source.
+  const offers = pages.slice(6).filter(page => OFFER_PAGE.test(`${decoded(page.url)} ${page.title || ''}`)).slice(0, 4);
+  const offerBodies = offers.length ? pageBodies([pages[0], ...offers]).slice(1) : [];
+  for (const [index, page] of offers.entries()) add('website', page.url || business.website, `${page.title || ''} ${offerBodies[index]}`);
   return entries;
 }
 export function validateEvidenceIds(ids, evidence) {

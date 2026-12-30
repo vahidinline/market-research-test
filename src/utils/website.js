@@ -50,9 +50,37 @@ async function readDirectly(url, options) {
   return direct?.pages?.length ? direct : null;
 }
 
+const collected = result => Boolean(result && result.crawlStatus !== 'site_error' && (result.text || result.pages?.length || !(result.status >= 400)));
+export const SITE_ATTEMPTS = 2;
+
+/**
+ * Read a site, trying a failing one a second time. The second try only makes
+ * direct requests, so it never pays for the browser crawler again. A site that
+ * fails both times is recorded, because a visitor finds it broken too.
+ */
 export async function inspectWebsite(value, options = {}) {
   const url = String(value || '').trim();
   if (!url) return null;
+  const first = await inspectOnce(url, options);
+  if (collected(first)) return first;
+  await new Promise(resolve => setTimeout(resolve, options.retryDelayMs ?? 3000));
+  const fresh = { ...options, refresh: true };
+  const direct = await readDirectly(url, fresh);
+  if (direct) return direct;
+  const audit = await websiteRequest({ url, refresh: true });
+  if (audit && !(audit.status >= 400)) return { ...audit, crawlStatus: 'single_page' };
+  return { ...(first || {}), url: first?.url || url, status: audit?.status ?? first?.status ?? null, text: '', seo: null, crawlStatus: 'site_error', attempts: SITE_ATTEMPTS, checkedAt: new Date().toISOString() };
+}
+
+/** Zero-score decision for a site that failed every attempt; undefined otherwise. */
+export function failedSiteReview(business = {}) {
+  const website = String(business.website || '').trim(), data = business.websiteData;
+  if (!website || data?.crawlStatus !== 'site_error' || !(data.attempts >= SITE_ATTEMPTS)) return undefined;
+  return { name: business.name, instagramHandle: business.instagramHandle, status: 'inactive', website, scorePolicy: 'zero', reviewedAt: data.checkedAt, sources: [website],
+    note: `سایت در ${data.attempts === 2 ? 'دو' : data.attempts} بار تلاش باز نشد${data.status ? ` (کد ${data.status})` : ''}؛ نمره صفر.` };
+}
+
+async function inspectOnce(url, options) {
   try {
     const response = await websiteRequest({ url, refresh: Boolean(options.refresh) });
     // Text and SEO checks of an error page say nothing about the business.

@@ -3,10 +3,20 @@ import { completeCpmEstimates } from './cpmEstimates.js';
 
 export function reportPositioningMaps(report) {
   if (!report.cpmModel) return report.positioningMaps || [];
-  const matrix = report.cpmEstimation?.enabled
-    ? completeCpmEstimates(report.cpmModel, report.cpmMatrix, report.cpmEstimation.narratives)
-    : report.cpmMatrix;
-  return buildCpmPositioningMaps(report.cpmModel, matrix);
+  const completed = completeCpmEstimates(report.cpmModel, report.cpmMatrix, report.cpmEstimation?.narratives);
+  if (report.cpmEstimation?.enabled) return buildCpmPositioningMaps(report.cpmModel, completed);
+  if (!Array.isArray(report.cpmMatrix?.rows)) return [];
+  // Every brand stays on the map. Observed factor scores are kept exactly as in
+  // the CPM table; only a factor with no score at all uses a labelled estimate.
+  const rows = report.cpmMatrix.rows.map((row, index) => ({
+    ...row,
+    factorScores: Object.fromEntries(report.cpmModel.factors.map(({ id }) => {
+      const observed = row.factorScores?.[id];
+      return [id, observed?.score != null ? { ...observed, estimated: false } : completed.rows[index].factorScores[id]];
+    })),
+  }));
+  return buildCpmPositioningMaps(report.cpmModel, { rows, scenario: true })
+    .map(map => ({ ...map, source: 'cpm_factor_scores_with_estimates' }));
 }
 
 // Move only the drawn symbol; tooltips and tables retain the exact scores.

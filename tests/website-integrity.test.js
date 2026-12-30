@@ -82,3 +82,20 @@ test('inactive-site decision applies only to the reviewed URL; unreviewed missin
  assert.equal(calculateCpmRow(websiteModel,{}, {...identity,websiteUrl:'https://new.test/'}).factorScores.website.score,null);
  assert.equal(calculateCpmRow(websiteModel,{}, {...identity,hasWebsite:false,websiteReview:undefined}).factorScores.website.score,null);
 });
+
+test('a site is tried twice; only a repeated failure becomes a zero that survives reload', async t => {
+ const { inspectWebsite, failedSiteReview } = await import('../src/utils/website.js');
+ let calls=0,recovers=false;
+ t.mock.method(globalThis,'fetch',async(_url,init)=>{calls++;const body=JSON.parse(init.body);
+  if(recovers&&body.refresh)return Response.json({url:body.url,status:200,text:'متن',pages:[{url:body.url,text:'متن'}]});
+  return Response.json({url:body.url,status:500,text:'error page'});});
+ const down=await inspectWebsite('https://down.test/',{retryDelayMs:0});
+ assert.equal(down.crawlStatus,'site_error');assert.equal(down.attempts,2);assert.equal(down.text,'');assert.ok(calls>=3);
+ recovers=true;
+ const back=await inspectWebsite('https://down.test/',{retryDelayMs:0});
+ assert.equal(back.text,'متن');assert.equal(failedSiteReview({website:'https://down.test/',websiteData:back}),undefined);
+ const websiteModel={...model,factors:[{...model.factors[0],weight:1}]};
+ const first=enforceReportIntegrity({researchMethodology:{},cpmModel:websiteModel,cpmEvaluations:[{}]},{target:{name:'Brand',website:'https://down.test/',websiteData:down}});
+ assert.equal(first.cpmMatrix.rows[0].factorScores.website.score,0);
+ assert.equal(enforceReportIntegrity(first,{target:{name:'Brand',website:'https://down.test/'}}).cpmMatrix.rows[0].factorScores.website.score,0);
+});

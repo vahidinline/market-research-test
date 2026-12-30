@@ -235,6 +235,7 @@ export function buildCpmPositioningMaps(model, matrix) {
         x: round(x),
         y: round(y),
         isTarget: Boolean(row.isTarget),
+        ...(row.comparable === false ? { limitedData: true } : {}),
         ...(matrix.scenario === true ? { estimated: Boolean(row.factorScores[xFactorId].estimated || row.factorScores[yFactorId].estimated) } : {}),
       }];
     });

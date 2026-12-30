@@ -12,7 +12,20 @@ test('estimate-enabled maps contain all 11 brands on all four maps and match the
  for(const point of map.data){const row=table.rows.find(r=>r.name===point.name);assert.equal(point.x,row.factorScores[map.xFactorId].score);assert.equal(point.y,row.factorScores[map.yFactorId].score);}}
  assert.deepEqual(data,original);
 });
-test('observed-only reports retain the evidence filter',()=>{for(const map of reportPositioningMaps(report())){assert.equal(map.data.length,2);assert.equal(map.source,'cpm_factor_scores');}});
+test('reports without estimates enabled still show every brand and label filled scores',()=>{
+ const data=report();
+ // One scored factor on a low-coverage brand must keep its observed value.
+ const partial=data.cpmMatrix.rows[5].factorScores.social;
+ partial.score=.2;Object.assign(partial.dependentScores.g,{score:.2});Object.assign(partial.dependentScores.g.independentScores.c,{rawScore:.6,normalizedScore:.2,status:'scored'});
+ const original=structuredClone(data);
+ for(const map of reportPositioningMaps(data)){
+  assert.equal(map.data.length,11);assert.equal(map.source,'cpm_factor_scores_with_estimates');
+  assert.deepEqual(map.data.slice(0,2).map(p=>[p.x,p.y,p.estimated]),[[.7,.7,false],[.7,.7,false]]);
+  assert.equal(map.data[5].estimated,true);assert.equal(map.data[5].limitedData,true);
+  if(map.xFactorId==='social')assert.equal(map.data[5].x,.2);
+ }
+ assert.deepEqual(data,original);
+});
 test('overlapping target and rivals remain separately identifiable without moving coordinates',()=>{
  const points=[{name:'target',x:.70001,y:.8,isTarget:true},{name:'rival',x:.70002,y:.8,isTarget:false,estimated:true},{name:'other',x:.9,y:.5,isTarget:false}];
  const groups=groupPositioningPoints(points);assert.equal(groups.length,2);assert.equal(groups[0].members.length,2);assert.equal(groups[0].isTarget,true);assert.equal(groups[0].estimated,true);assert.equal(groups[0].x,points[0].x);assert.deepEqual(groups.flatMap(g=>g.members),points);
