@@ -34,6 +34,26 @@ export function readHarmony(value, rows) {
   return { verdict: share >= 0.7 ? 'yes' : share >= 0.3 ? 'partial' : 'no', rows: list, summary };
 }
 
+export const HARMONY_VOTES = 3;
+/** One model answer varies between runs. The middle of three answers always carries the majority verdict. */
+export function majorityHarmony(answers) {
+  const verdicts = answers.map(item => item.verdict);
+  if (answers.length < 2 || (answers.length === 2 && verdicts[0] !== verdicts[1])) return null;
+  const ordered = [...answers].sort((a, b) => a.rows.length - b.rows.length);
+  return { ...ordered[Math.floor((ordered.length - 1) / 2)], votes: verdicts };
+}
+async function voteHarmony(ask, text, image, rows) {
+  const answers = []; let failure;
+  for (let i = 1; i <= HARMONY_VOTES; i++) {
+    // Changed wording avoids receiving the same cached answer for every vote.
+    try { answers.push(await ask(i === 1 ? text : `${text}\nThis is independent check ${i} of ${HARMONY_VOTES}. Look at the image afresh.`, [image], value => readHarmony(value, rows))); }
+    catch (error) { failure = error; if (i - answers.length >= 2) break; } // Two failures: no majority is possible.
+  }
+  const harmony = majorityHarmony(answers);
+  if (!harmony) throw answers.length === 2 ? new Error('دو سنجش موفق نتیجه یکسانی نداشتند.') : failure;
+  return harmony;
+}
+
 const post = (path, body) => reportFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const asker = analyze => async (text, sheets, read) => {
   const images = sheets.map(data => ({ mimeType: 'image/jpeg', data }));
@@ -54,7 +74,7 @@ async function reviewCovers(business, ask) {
     if (grid.loaded < posts.length * 0.8) return { status: 'unavailable', reason: `فقط ${grid.loaded} عکس از ${posts.length} عکس دریافت شد؛ لینک عکس‌ها منقضی شده یا سرور به اینستاگرام دسترسی ندارد.` };
     // The two answers are independent: one failure keeps the other.
     let harmony = null, harmonyReason, visualQuality = { status: 'unavailable', reason: `برای سنجش کیفیت بصری دست‌کم ${VISUAL_MIN} کاور لازم است.` };
-    try { harmony = await ask(prompt(rows, grid.missing), [grid.image], value => readHarmony(value, rows)); }
+    try { harmony = await voteHarmony(ask, prompt(rows, grid.missing), grid.image, rows); }
     catch (error) { harmonyReason = `بررسی هماهنگی ظاهر کامل نشد: ${error.message}`; }
     if (grid.sheets?.length) {
       const urls = grid.sample.map(i => posts[i].url || (posts[i].shortCode ? `https://www.instagram.com/p/${posts[i].shortCode}/` : null));
@@ -74,7 +94,7 @@ function keepEarlier(review, old) {
   const { status, harmony, visualQuality, rows, postsReviewed, reviewedAt, preview } = old;
   const covers = status !== 'reviewed' ? review
     : review.status !== 'reviewed' ? { ...review, status, harmony, visualQuality, rows, postsReviewed, reviewedAt, preview, retryNote: review.reason }
-      : { ...review, harmony: review.harmony || harmony || null, visualQuality: review.visualQuality.status !== 'scored' && visualQuality?.status === 'scored' ? visualQuality : review.visualQuality };
+      : { ...review, harmony: review.harmony || (harmony?.votes ? harmony : null), visualQuality: review.visualQuality.status !== 'scored' && visualQuality?.status === 'scored' ? visualQuality : review.visualQuality };
   const known = ['reviewed', 'none'];
   return !known.includes(review.highlights.status) && known.includes(old.highlights?.status) ? { ...covers, highlights: old.highlights } : covers;
 }

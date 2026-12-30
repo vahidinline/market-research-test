@@ -45,7 +45,7 @@ export default function LayoutReview({ review, onRefresh, onSave }) {
   const quality = review?.visualQuality;
   return <>
     {onRefresh && <><button type="button" className="seo-refresh" onClick={refresh} disabled={status.busy}>{status.busy ? 'در حال انجام…' : 'بررسی هایلایت و ظاهر همه برندها'}</button>
-      <p className="seo-note">عکس پست‌ها به مدل انتخاب‌شده فرستاده می‌شود و کمی هزینه مدل دارد. عنوان هایلایت‌ها با Apify گرفته می‌شود؛ حدود ۱ سنت برای هر صفحه و تا چند روز از نتیجه ذخیره‌شده استفاده می‌شود. پیش از ذخیره، تغییر امتیازها را می‌بینید.</p></>}
+      <p className="seo-note">عکس پست‌ها به مدل انتخاب‌شده فرستاده می‌شود و کمی هزینه مدل دارد؛ هماهنگی ظاهر هر صفحه سه بار سنجیده و رأی اکثریت ثبت می‌شود. عنوان هایلایت‌ها با Apify گرفته می‌شود؛ حدود ۱ سنت برای هر صفحه و تا چند روز از نتیجه ذخیره‌شده استفاده می‌شود. پیش از ذخیره، تغییر امتیازها را می‌بینید.</p></>}
     {status.text && <p role="status">{status.text}</p>}
     {status.error && <p role="alert" className="presentation-error">{status.error}</p>}
     {proposal && <Changes proposal={proposal} busy={status.busy} onSave={save} onCancel={() => setProposal(null)} />}
@@ -55,7 +55,9 @@ export default function LayoutReview({ review, onRefresh, onSave }) {
       <div>
         {review.harmony ? <><h3>{HARMONY_LABELS[review.harmony.verdict]}</h3>
           <p>{review.harmony.summary}</p>
-          <p><b>ردیف‌های هماهنگ:</b> {fa(review.harmony.rows.length)} ردیف از {fa(review.rows)} ردیف</p></>
+          <p><b>ردیف‌های هماهنگ:</b> {fa(review.harmony.rows.length)} ردیف از {fa(review.rows)} ردیف</p>
+          {review.harmony.votes ? <p><b>{new Set(review.harmony.votes).size === 3 ? 'سه نتیجه متفاوت؛ حد وسط ثبت شد:' : 'رأی اکثریت:'}</b> {fa(review.harmony.votes.filter(vote => vote === review.harmony.verdict).length)} از {fa(review.harmony.votes.length)} سنجش همین نتیجه را داد.</p>
+            : <p className="seo-note">این نتیجه فقط از یک سنجش آمده است؛ برای رأی اکثریت، بررسی را دوباره اجرا کنید.</p>}</>
           : <p className="rd-ig-reason">{review.harmonyReason || 'هماهنگی ظاهر این صفحه هنوز سنجیده نشده است.'}</p>}
         {quality?.status === 'scored' ? <><h3>کیفیت بصری</h3><ul>{Object.entries(quality.aspects).map(([id, item]) => <li key={id}><b>{VISUAL_ASPECTS[id]}: {fa(item.score)} از ۳</b> — {item.note}</li>)}</ul></>
           : quality?.reason && <p className="seo-note">کیفیت بصری: {quality.reason}</p>}

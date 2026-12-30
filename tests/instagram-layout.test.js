@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { gridPosts, readHarmony, collectLayoutReviews, layoutReviewFor } from '../src/utils/instagramLayout.js';
+import { gridPosts, majorityHarmony, readHarmony, collectLayoutReviews, layoutReviewFor } from '../src/utils/instagramLayout.js';
 import { collectHighlightTitles, readHighlights } from '../src/utils/instagramHighlights.js';
 import { composeGrid, composeSheets, coverHost, instagramGrid } from '../server/instagramGrid.mjs';
 import { upstreamBody, validImages } from '../server/providers.mjs';
@@ -31,6 +31,15 @@ test('harmony follows the share of matching rows and ignores invalid rows', () =
   assert.equal(readHarmony(answer, 9).verdict, 'partial');
   assert.equal(readHarmony({ ...answer, harmoniousRows: [1] }, 9).verdict, 'no');
   assert.throws(() => readHarmony({ summary: 'x' }, 4));
+});
+test('harmony keeps the majority of three answers and needs two that agree', () => {
+  const vote = (...rows) => readHarmony({ harmoniousRows: rows, summary: `s${rows.length}` }, 4);
+  const yes = vote(1, 2, 3), partial = vote(1, 2), no = vote();
+  assert.equal(majorityHarmony([no, yes, yes]).verdict, 'yes'); assert.equal(majorityHarmony([no, yes, no]).verdict, 'no');
+  const spread = majorityHarmony([yes, no, partial]);
+  assert.equal(spread.verdict, 'partial'); assert.equal(spread.summary, 's2'); assert.deepEqual(spread.votes, ['yes', 'no', 'partial']);
+  assert.equal(majorityHarmony([yes, yes]).verdict, 'yes');
+  assert.equal(majorityHarmony([yes, no]), null); assert.equal(majorityHarmony([yes]), null);
 });
 const titles = ['درباره من', 'خدمات', 'نظرات', 'رزرو', 'کرونا'];
 const labels = list => ({ summary: 'خلاصه.', titles: list.map(([category, clear], i) => ({ number: i + 1, category, clear })) });
@@ -87,11 +96,12 @@ test('failed parts stay separate and earlier good parts survive', async t => {
       { type: 'status', username: 'small', status: 'no_highlights' }] }); }
     return Response.json(expired ? { loaded: 0, missing: [] } : { loaded: body.covers.length, missing: [], image: 'QUJD', preview: 'QUJD', sample: body.covers.map((_, i) => i).slice(0, 12), sheets: ['QUJD', 'QUJD'] });
   });
-  let calls = 0, blocked = false;
+  let calls = 0, blocked = false; const prompts = new Set();
   const analyze = async (prompt, images) => {
     if (/highlight titles/.test(prompt)) { assert.equal(images.length, 0); return labels([['about', true], ['services', true], ['trust', true], ['contact', true], ['other', true]]); }
     if (/execution quality/.test(prompt)) { assert.equal(images.length, 2); return quality; }
-    if (blocked) throw new Error('SAFETY');
+    prompts.add(prompt);
+    if (blocked) { calls++; throw new Error('SAFETY'); }
     return ++calls === 1 ? {} : answer;
   };
   const businesses = [business('brand', 12), business('small', 5), { name: 'none', instagramHandle: '', instagramPosts: [] }];
@@ -100,11 +110,14 @@ test('failed parts stay separate and earlier good parts survive', async t => {
   assert.deepEqual(first.reviews.map(item => item.status), ['reviewed', 'unavailable', 'unavailable']);
   assert.deepEqual(first.reviews.map(item => item.highlights.status), ['reviewed', 'none', 'unavailable']);
   assert.equal(first.reviews[0].highlights.items.length, 5);
-  assert.equal(calls, 2); // The incomplete answer was asked again once.
+  assert.equal(calls, 4); assert.equal(prompts.size, 4); // Three votes plus one repeated incomplete answer, none identical.
   assert.equal(layoutReviewFor(first, { instagramHandle: '@Brand' }).harmony.verdict, 'yes');
-  blocked = true;
+  blocked = true; calls = 0;
   const partial = await collectLayoutReviews({ businesses: [businesses[0]], analyze });
-  assert.equal(partial.reviews[0].harmony, null); assert.equal(partial.reviews[0].visualQuality.status, 'scored');
+  assert.equal(partial.reviews[0].harmony, null); assert.equal(calls, 2); assert.equal(partial.reviews[0].visualQuality.status, 'scored');
+  const single = { ...first.reviews[0], harmony: { verdict: 'no', rows: [], summary: 'x' } };
+  const kept = async review => (await collectLayoutReviews({ businesses: [businesses[0]], analyze, previous: { reviews: [review] } })).reviews[0].harmony;
+  assert.equal((await kept(first.reviews[0])).verdict, 'yes'); assert.equal(await kept(single), null);
   expired = true;
   const second = await collectLayoutReviews({ businesses: [businesses[0]], analyze, previous: { reviews: [{ ...first.reviews[0], verdict: 'yes', pattern: 'columns' }] } });
   assert.equal(second.reviews[0].status, 'reviewed'); assert.match(second.reviews[0].retryNote, /منقضی/);
