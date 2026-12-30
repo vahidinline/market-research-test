@@ -1,3 +1,0 @@
-import React from 'react';import {createRoot} from 'react-dom/client';import '/src/index.css';
-import {LanguageProvider} from '/src/i18n.jsx';import ResearchDashboard from '/src/components/ResearchDashboard.jsx';import {enforceReportIntegrity} from '/src/utils/reportIntegrity.js';import data from './data.json';
-const t=data._rawSources.target;createRoot(document.getElementById('root')).render(<LanguageProvider><div dir="rtl"><ResearchDashboard data={enforceReportIntegrity(data,data._rawSources)} target={t} isMock={false} onReset={()=>{}} presentationAi={null} onRefreshTopics={null} readOnly/></div></LanguageProvider>);

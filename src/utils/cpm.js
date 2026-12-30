@@ -103,6 +103,30 @@ export function normalizeCpmScore(rawScore, scoring = {}) {
   return round(Math.max(0, Math.min(1, normalized)));
 }
 
+const criterionKey = (factor, dependent, criterion) => `${factor.id}/${dependent.id}/${criterion.id}`;
+const gapNote = reason => `${String(reason || 'داده‌ای برای این مورد دریافت نشد.').replace(/[؛.\s]*(امتیازی ثبت نشده است|ارزیابی نشده)?[؛.\s]*$/, '')}؛ نمره صفر.`;
+
+/** Criteria that at least one brand was scored on, so the others can be compared with it. */
+const comparedCriteria = (model, rows) => new Set(model.factors.flatMap(factor => factor.dependentVariables.flatMap(dependent => dependent.independentVariables
+  .filter(criterion => rows.some(row => { const item = row.factorScores?.[factor.id]?.dependentScores?.[dependent.id]?.independentScores?.[criterion.id]; return item?.normalizedScore != null && item.status !== 'policy_zero'; }))
+  .map(criterion => criterionKey(factor, dependent, criterion)))));
+
+/**
+ * The model as readers should see it: what no brand could be scored on is left
+ * out and the remaining weights add up to one. Scores already ignore those items.
+ */
+export function comparableModel(model, rows = []) {
+  const observed = comparedCriteria(model, rows);
+  // Zeros given for a missing site do not prove that the item can be measured.
+  const scored = (factor, dependent, criterion) => observed.has(criterionKey(factor, dependent, criterion))
+    || (rows.length > 0 && rows.every(row => row.factorScores?.[factor.id]?.dependentScores?.[dependent.id]?.independentScores?.[criterion.id]?.normalizedScore != null));
+  const rebalance = items => { const sum = weightSum(items); return sum ? items.map(item => ({ ...item, weight: Number(item.weight) / sum })) : items; };
+  const factors = model.factors.map(factor => ({ ...factor, dependentVariables: rebalance(factor.dependentVariables.map(dependent => ({ ...dependent,
+    independentVariables: rebalance(dependent.independentVariables.filter(criterion => scored(factor, dependent, criterion))) })).filter(dependent => dependent.independentVariables.length)) }))
+    .filter(factor => factor.dependentVariables.length);
+  return factors.length ? { ...model, factors: rebalance(factors) } : model;
+}
+
 export function calculateCpmRow(model, rawEvaluation, identity) {
   const suppliedFactors = rawEvaluation?.factorScores || {};
   const expectedFactorIds = model.factors.map((factor) => factor.id);
@@ -142,7 +166,9 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
           ? measuredWebsiteScore(criterion, identity.websiteEvidence)
           : factor.id === 'social' && factor.engagementScoringVersion === 1 && identity.websiteEvidence
             ? measuredEngagementScore(criterion, identity.websiteEvidence) : undefined;
-        const supplied = measured || suppliedCriteria[criterion.id] || {};
+        const stored = suppliedCriteria[criterion.id];
+        // A zero given for missing data is decided again on every calculation.
+        const supplied = measured || (stored?.status === 'policy_zero' ? { rawScore: null, evidence: stored.gapReason || '', evidenceIds: [] } : stored) || {};
         // A missing website is an observed zero, not missing data. Keeping it
         // as null causes the website factor to become null and positioning maps
         // to drop the entire brand from their dataset.
@@ -168,6 +194,10 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
           evidence: unsupportedVisual ? VISUAL_REVIEW_NOTICE : websiteUnavailable ? 'وب‌سایت ندارد؛ امتیاز صفر.' : websiteNotAudited ? 'داده قابل بررسی از وب‌سایت موجود نیست؛ ارزیابی نشده.' : supplied.evidence || '',
           status: unsupportedVisual ? 'needs_visual_review' : rawScore == null ? 'not_available' : 'scored',
         };
+        const entry = independentScores[criterion.id];
+        if (entry.normalizedScore == null && identity.zeroMissing?.has(criterionKey(factor, dependent, criterion))) {
+          Object.assign(entry, { rawScore: Number(criterion.scoring?.min ?? 0), normalizedScore: 0, status: 'policy_zero', gapReason: entry.evidence, evidence: gapNote(entry.evidence) });
+        }
       }
       const availableCriteria = dependent.independentVariables.filter((criterion) => independentScores[criterion.id].normalizedScore != null);
       const availableCriterionWeight = availableCriteria.reduce((sum, criterion) => sum + Number(criterion.weight), 0);
@@ -184,10 +214,12 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
     const criterionWeights = factor.dependentVariables.flatMap(dependent => dependent.independentVariables.map(criterion => ({
       weight: Number(dependent.weight) * Number(criterion.weight),
       score: dependentScores[dependent.id].independentScores[criterion.id].normalizedScore,
+      observed: dependentScores[dependent.id].independentScores[criterion.id].status !== 'policy_zero',
     })));
-    const factorCoverage = criterionWeights.reduce((sum, item) => sum + (item.score == null ? 0 : item.weight), 0);
+    const factorCoverage = criterionWeights.reduce((sum, item) => sum + (item.score == null || !item.observed ? 0 : item.weight), 0);
     if (factor.id === 'website' && factor.auditScoringVersion === 2) {
-      factorScore = factorCoverage ? criterionWeights.reduce((sum, item) => sum + (item.score ?? 0) * item.weight, 0) / factorCoverage : null;
+      const scoredWeight = criterionWeights.reduce((sum, item) => sum + (item.score == null ? 0 : item.weight), 0);
+      factorScore = scoredWeight ? criterionWeights.reduce((sum, item) => sum + (item.score ?? 0) * item.weight, 0) / scoredWeight : null;
     }
     factorScores[factor.id] = { score: factorScore == null ? null : round(factorScore), dependentScores,
       ...(factor.id === 'website' && factor.auditScoringVersion === 2 ? { coverage: round(factorCoverage) } : {}) };
@@ -204,11 +236,13 @@ export function calculateCpmRow(model, rawEvaluation, identity) {
   return { coverage: round(coverage), comparable: coverage >= 0.8, name: identity.name, isTarget: Boolean(identity.isTarget), factorScores, total: total == null ? null : round(total) };
 }
 
-export function calculateCpmMatrix(modelInput, evaluations, identities) {
+export function calculateCpmMatrix(modelInput, evaluations, identities, { zeroMissing = false } = {}) {
   const model = validateCpmModel(modelInput, { status: 'locked', requireWeights: true });
   if (modelInput.status !== 'locked') throw new Error('مدل CPM باید پیش از امتیازدهی توسط اپراتور تأیید و قفل شود.');
   if (!Array.isArray(evaluations) || evaluations.length !== identities.length) throw new Error(`تعداد ارزیابی‌های CPM باید دقیقاً ${identities.length} باشد.`);
-  return { model, matrix: { rows: identities.map((identity, index) => calculateCpmRow(model, evaluations[index], identity)) } };
+  const score = extra => identities.map((identity, index) => calculateCpmRow(model, evaluations[index], { ...identity, ...extra }));
+  const rows = score();
+  return { model, matrix: { rows: zeroMissing ? score({ zeroMissing: comparedCriteria(model, rows) }) : rows } };
 }
 
 const CPM_POSITIONING_PAIRS = [

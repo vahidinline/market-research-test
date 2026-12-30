@@ -115,3 +115,25 @@ test('a brand without a site scores zero, until a site is added', async () => {
  assert.equal(broken.cpmMatrix.rows[0].factorScores.website.score,0);
  assert.deepEqual(broken.websitePresenceReviews.map(item=>item.status),['inactive']);
 });
+
+test('missing data scores zero with its reason, and what no brand was scored on is left out', async () => {
+ const { calculateCpmMatrix, comparableModel } = await import('../src/utils/cpm.js');
+ const scoring={type:'rubric',min:0,max:3};
+ const three={status:'locked',factors:[{id:'product_service',label:'P',weight:1,dependentVariables:[{id:'g',label:'G',weight:1,independentVariables:[
+  {id:'a',label:'A',weight:0.25,scoring},{id:'b',label:'B',weight:0.25,scoring},{id:'none',label:'N',weight:0.5,scoring}]}]}]};
+ const row=(a,b,evidence='')=>({factorScores:{product_service:{dependentScores:{g:{independentScores:{a:{rawScore:a},b:{rawScore:b,evidence},none:{rawScore:null}}}}}}});
+ const ids=[{name:'One'},{name:'Two'}];
+ const plain=calculateCpmMatrix(three,[row(3,3),row(3,null)],ids).matrix.rows;
+ assert.equal(plain[1].factorScores.product_service.dependentScores.g.independentScores.b.rawScore,null);
+ const {rows}=calculateCpmMatrix(three,[row(3,3),row(3,null,'پست‌ها دریافت نشد؛ امتیازی ثبت نشده است.')],ids,{zeroMissing:true}).matrix;
+ const read=item=>item.factorScores.product_service.dependentScores.g.independentScores;
+ assert.equal(read(rows[1]).b.normalizedScore,0);assert.equal(read(rows[1]).b.evidence,'پست‌ها دریافت نشد؛ نمره صفر.');
+ assert.equal(read(rows[1]).none.rawScore,null);assert.equal(rows[0].total,1);assert.equal(rows[1].total,0.5);
+ const strict=ids.map(id=>({...id,strictEvidence:true}));
+ const again=calculateCpmMatrix(three,[row(null,null),rows[1]].map((item,i)=>i?{factorScores:{product_service:{dependentScores:{g:{independentScores:{...read(item),a:{rawScore:null}}}}}}}:item),strict,{zeroMissing:true}).matrix.rows;
+ assert.equal(read(again[1]).b.rawScore,null);
+ const shown=comparableModel(three,rows).factors[0].dependentVariables[0].independentVariables;
+ assert.deepEqual(shown.map(item=>[item.id,item.weight]),[['a',0.5],['b',0.5]]);
+ const noSite=structuredClone(rows);Object.assign(read(noSite[1]).none,{rawScore:0,normalizedScore:0,status:'policy_zero'});
+ assert.equal(comparableModel(three,noSite).factors[0].dependentVariables[0].independentVariables.length,2);
+});

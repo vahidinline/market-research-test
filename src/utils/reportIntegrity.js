@@ -135,7 +135,7 @@ export function enforceReportIntegrity(analysis, profilesData) {
       hasWebsite: Boolean(String(business.website || '').trim()),
       hasWebsiteEvidence: Boolean(String(business.website || '').trim() && (business.websiteData?.text || business.websiteData?.pagesCrawled > 0 || business.websiteData?.pages?.some((page) => page.text) || result._integrity?.businessSources?.some((source) => sameBusiness(source, business) && source.website === business.website && source.hasWebsiteEvidence))),
     }));
-    const calculated = calculateCpmMatrix(result.cpmModel, result.cpmEvaluations, identities);
+    const calculated = calculateCpmMatrix(result.cpmModel, result.cpmEvaluations, identities, { zeroMissing: !result.cpmEstimation?.enabled });
     result.cpmModel = calculated.model;
     result.cpmMatrix = calculated.matrix;
     result.cpmEvaluations = structuredClone(calculated.matrix.rows);

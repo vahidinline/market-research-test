@@ -2,6 +2,7 @@ import { marketContext } from '../utils/marketReferences.js';
 import { reportPositioningMaps, layoutPositioningMarkers } from '../utils/positioningMaps.js';
 import { formatScore100 } from '../utils/scoreDisplay.js';
 import { completeCpmEstimates } from '../utils/cpmEstimates.js';
+import { comparableModel } from '../utils/cpm.js';
 import { measuredVisualScore } from '../utils/visualQuality.js';
 import { FIXED_SOCIAL_CRITERIA, FIXED_WEBSITE_CRITERIA, isBaseDigitalCriterion, VISUAL_REVIEW_NOTICE } from '../utils/socialCriteria.js';
 import { simplifyLabels } from '../utils/plainLanguage.js';
@@ -124,6 +125,11 @@ const score100 = (value) => {
   return numeric <= 10 ? numeric * 10 : Math.min(100, numeric);
 };
 const arr = (value) => (Array.isArray(value) ? value : []);
+// Newer reports have no separate overall score; the weighted CPM total is that score.
+const withCpmScore = (data, comp) => {
+  const total = arr(data.cpmMatrix?.rows).find((row) => row.name === comp.name)?.total;
+  return comp.overallScore != null || total == null ? comp : { ...comp, overallScore: Number((total * 10).toFixed(1)) };
+};
 const date = (value) => {
   if (!value) return '—';
   const parsed = new Date(value);
@@ -325,7 +331,7 @@ function Directory({ data }) {
             </tr>
           </thead>
           <tbody>
-            {arr(list).map((c, i) => (
+            {arr(list).map((item) => withCpmScore(data, item)).map((c, i) => (
               <tr key={`${c.name || 'competitor'}-${i}`}>
                 <td>
                   <b>{c.name}</b>
@@ -347,7 +353,7 @@ function Directory({ data }) {
                 <td>
                   {score100(c.overallScore) == null
                     ? '—'
-                    : score100(c.overallScore)}
+                    : Math.round(score100(c.overallScore))}
                   /100
                 </td>
               </tr>
@@ -605,9 +611,9 @@ function Comparison({ data }) {
     ...(data.targetAnalysis ? [data.targetAnalysis] : []),
     ...arr(data.competitorAnalysis),
   ];
-  const factors = data.cpmModel?.factors || [];
   const estimatesEnabled = data.cpmEstimation?.enabled === true;
   const rows = arr((estimatesEnabled ? completeCpmEstimates(data.cpmModel, data.cpmMatrix, data.cpmEstimation?.narratives) : data.cpmMatrix)?.rows);
+  const factors = data.cpmModel ? comparableModel(data.cpmModel, rows).factors : [];
   return (
     <div className="rd-grid">
       {estimatesEnabled && <p className="rd-span-2 rd-cpm-note">مقایسه امتیازها شامل برآورد اولیه برای معیارهای بررسی‌نشده است؛ روش و جزئیات در بخش CPM آمده است.</p>}
@@ -792,9 +798,9 @@ function LegacyCpm({ data }) {
   );
 }
 function DynamicCpm({ data }) {
-  const model = data.cpmModel;
   const estimatesEnabled = data.cpmEstimation?.enabled === true;
-  const rows = arr((estimatesEnabled ? completeCpmEstimates(model, data.cpmMatrix, data.cpmEstimation?.narratives) : data.cpmMatrix)?.rows);
+  const rows = arr((estimatesEnabled ? completeCpmEstimates(data.cpmModel, data.cpmMatrix, data.cpmEstimation?.narratives) : data.cpmMatrix)?.rows);
+  const model = comparableModel(data.cpmModel, rows);
   return (
     <>
       <Panel kicker="APPROVED METHODOLOGY" title="مدل کارشناسی تأییدشده">
@@ -830,9 +836,8 @@ function DynamicCpm({ data }) {
         title={estimatesEnabled ? "جدول امتیازها با تکمیل موارد خالی از طریق برآورد" : "جدول امتیازها با درنظرگرفتن اهمیت هر معیار"}>
         {estimatesEnabled && <p className="rd-cpm-note">≈ یعنی امتیاز برآوردی؛ مبنا میانه امتیاز برندهای دارای داده در همان معیار است. در نبود نمونه مرجع، مقدار میانی ۰٫۵۰ به کار رفته است. امتیاز کل شامل این برآوردهاست.</p>}
         {!estimatesEnabled && <p className="rd-cpm-note">
-          امتیازها بین صفر و یک‌اند و فقط از معیارهای ارزیابی‌شده محاسبه می‌شوند.
-          «—» یعنی ارزیابی نشده؛ وزن موارد نامشخص در میان موارد ارزیابی‌شده بازتوزیع می‌شود.
-          امتیاز برندهایی با پوشش متفاوت، مبنای رتبه‌بندی قطعی نیست.
+          امتیازها بین صفر و یک‌اند. اگر داده یک برند برای معیاری دریافت نشود، نمره آن معیار صفر است و دلیلش کنار نمره آمده است.
+          معیاری که برای هیچ برندی قابل سنجش نبوده، نمایش داده نمی‌شود و وزن آن میان معیارهای دیگر تقسیم شده است.
         </p>}
         <div className="rd-table">
           <table>
@@ -970,16 +975,18 @@ function FactorOverviews({ data }) {
   );
 }
 function Cpm({ data }) {
+  const shownIds = new Set((data.cpmModel ? comparableModel(data.cpmModel, arr(data.cpmMatrix?.rows)).factors : []).flatMap((factor) => factor.dependentVariables.flatMap((group) => group.independentVariables.map((criterion) => criterion.id))));
+  const isShown = (item) => data.cpmEstimation?.enabled || data.cpmModel.digitalCriteriaVersion !== 2 || shownIds.has(item.id);
   return data.cpmModel ? (
     <>
       <FactorOverviews data={data} />
       <DynamicCpm data={data} />
       <Panel title="شاخص‌های پایه و تکمیلی سوشال" info="شاخص‌های پایه ثابت‌اند. افزوده‌های گزارش مرجع در مرحله تأیید قابل تغییرند. نبود تصویر یا ویدئو به معنی کیفیت پایین نیست.">
-        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.filter(item => data.cpmModel.digitalCriteriaVersion !== 2 || data.cpmModel.factors.some(factor => factor.dependentVariables.some(group => group.independentVariables.some(criterion => criterion.id === item.id)))).map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : item.id === 'visual_quality' ? 'فقط از روی کاور پست‌ها و با چهار سنجه یکسان برای همه برندها امتیاز می‌گیرد؛ بدون بررسی عکس، بدون امتیاز می‌ماند.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
+        <div className="rd-analysis">{FIXED_SOCIAL_CRITERIA.filter(isShown).map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition}</p>{item.requires === 'visual' && <p>{data.cpmEstimation?.enabled ? 'در جدول تکمیل‌شده، برای این معیار برآورد اولیه نمایش داده می‌شود.' : item.id === 'visual_quality' ? 'فقط از روی کاور پست‌ها و با چهار سنجه یکسان برای همه برندها امتیاز می‌گیرد؛ اگر عکس‌های یک برند دریافت نشود، نمره صفر می‌گیرد.' : VISUAL_REVIEW_NOTICE}</p>}</div>)}</div>
         {data.cpmModel.digitalCriteriaVersion !== 2 && <p>این گزارش با مدل قبلی امتیازدهی شده است. شاخص‌های ثابت اینجا نمایش داده می‌شوند؛ امتیازها و وزن‌های تأییدشده گزارش تغییر نکرده‌اند.</p>}
       </Panel>
       <Panel title="شاخص‌های وب‌سایت مطابق نمونه مرجع">
-        <div className="rd-analysis">{FIXED_WEBSITE_CRITERIA.map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition || item.label}</p></div>)}</div>
+        <div className="rd-analysis">{FIXED_WEBSITE_CRITERIA.filter(isShown).map(item => <div key={item.id}><b>{item.label}</b><small>{isBaseDigitalCriterion(item) ? ' — شاخص پایه' : ' — افزوده گزارش مرجع'}</small><p>{item.definition || item.label}</p></div>)}</div>
       </Panel>
     </>
   ) : (
@@ -1436,7 +1443,7 @@ export default function ResearchDashboard({
           </div>
           {competitor ? (
             <>
-              <Competitor comp={competitor} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} onSaveLayout={onSaveLayout} />
+              <Competitor comp={withCpmScore(data, competitor)} index={selected} estimatesEnabled={data.cpmEstimation?.enabled === true} estimateNarratives={data.cpmEstimation?.narratives} layoutReview={layoutReviewFor(data.layoutReviews, competitor)} onRefreshLayout={readOnly ? null : onRefreshLayout} onSaveLayout={onSaveLayout} />
               <SeoReport comp={competitor} />
             </>
           ) : (
